@@ -5,80 +5,484 @@ import { util } from '@kit.ArkTS';
 import { AppLog } from './AppLog';
 
 const PAGE: string = `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>mbcdocs 文件浏览器</title>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mbcdocs 文件面板</title>
 <style>
-body{background:#fff;color:#000;font-family:system-ui,sans-serif;margin:0;padding:12px;font-size:14px}
-h3{margin:0 0 10px;font-size:16px}
-.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px}
-button{padding:7px 10px;border-radius:9px;border:1px solid #000;background:#fff;color:#000;font-size:13px}
-button.go{background:#000;color:#fff}
-button:disabled{opacity:.4}
-.crumb{font-size:12px;color:#555;border:1px solid #ddd;border-radius:8px;padding:6px 8px;margin-bottom:8px;word-break:break-all}
-table{width:100%;border-collapse:collapse}
-td,th{padding:6px 4px;border-bottom:1px solid #eee;text-align:left;vertical-align:middle;font-size:13px}
-.name{word-break:break-all}
-.act button{padding:3px 6px;font-size:11px;margin-right:3px}
-#tip{font-size:12px;color:#333;min-height:16px;margin-top:8px}
-#mask{display:none;position:fixed;inset:0;background:#0008;align-items:center;justify-content:center}
-#dlg{background:#fff;border:1px solid #000;border-radius:12px;padding:12px;width:88%;max-width:520px}
-textarea{width:100%;height:200px;font-size:12px;border:1px solid #ccc;border-radius:8px;padding:6px}
-input[type=text]{width:100%;padding:6px;border-radius:8px;border:1px solid #ccc;font-size:13px}
-</style></head><body>
-<h3>mbcdocs 文件浏览器</h3>
-<div class="crumb" id="crumb">/</div>
-<div class="bar">
-<button id="up">上一级</button>
-<button id="mkdir">新建文件夹</button>
-<button id="pick">选择文件</button>
-<button id="merge" class="go" disabled>merge</button>
-<button id="refresh">刷新</button>
-</div>
-<input type="file" id="f" multiple style="display:none">
-<table><thead><tr><th>名称</th><th>大小</th><th>修改时间</th><th>操作</th></tr></thead><tbody id="rows"></tbody></table>
-<div id="tip"></div>
-<div id="mask"><div id="dlg"></div></div>
+  :root {
+    --bg: #ffffff;
+    --fg: #111827;
+    --muted: #6b7280;
+    --line: #e5e7eb;
+    --line-soft: #f0f1f3;
+    --hover: #f5f6f8;
+    --sel: #e8f0fe;
+    --accent: #2563eb;
+    --danger: #dc2626;
+    --radius: 0.375em;
+    --row-h: 2.375em;
+    --w-size: 6.5em;
+    --w-mtime: 10em;
+    --w-act: 7.5em;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font: 1rem/1.45 system-ui, -apple-system, "Segoe UI", "Noto Sans SC", "PingFang SC", sans-serif;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .hidden { display: none !important; }
+  .muted { color: var(--muted); }
+  .grow { flex: 1 1 auto; min-width: 0; }
+  .ellip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  button {
+    font: inherit; font-size: 0.9em; padding: 0.25em 0.8em;
+    border: 0.0625em solid var(--line); background: #fff; color: var(--fg);
+    border-radius: var(--radius); cursor: pointer; white-space: nowrap;
+  }
+  button:hover:not(:disabled) { background: var(--hover); }
+  button:disabled { opacity: 0.45; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover:not(:disabled) { filter: brightness(0.95); }
+  button.danger { color: #fff; background: var(--danger); border-color: var(--danger); }
+  input[type="text"] {
+    font: inherit; font-size: 0.9em; padding: 0.25em 0.5em;
+    border: 0.0625em solid var(--line); border-radius: var(--radius);
+    background: #fff; color: inherit; width: 100%;
+  }
+  header {
+    flex: 0 0 auto; border-bottom: 0.0625em solid var(--line);
+    padding: 0.45em 0.75em; display: flex; flex-direction: column; gap: 0.45em; background: #fff;
+  }
+  .pathbar {
+    display: flex; align-items: center; white-space: nowrap;
+    overflow: hidden; min-height: 1.7em; font-size: 1.05em;
+  }
+  .pathbar .seg { cursor: pointer; border-radius: 0.2em; padding: 0 0.1em; }
+  .pathbar .seg:hover { background: var(--hover); text-decoration: underline; }
+  .pathbar .sep2 { color: var(--muted); }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.45em; }
+  .toolbar .sep { width: 0.0625em; height: 1.4em; background: var(--line); }
+  main { flex: 1 1 auto; display: flex; min-height: 0; }
+  .list-pane { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; }
+  .list-head {
+    flex: 0 0 auto; display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--w-size) var(--w-mtime) var(--w-act);
+    border-bottom: 0.0625em solid var(--line); background: #fafafa; user-select: none;
+  }
+  .list-head .cell {
+    padding: 0.3em 0.65em; font-size: 0.85em; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .viewport { flex: 1 1 auto; overflow: auto; position: relative; min-height: 0; }
+  .row {
+    display: grid; grid-template-columns: minmax(0, 1fr) var(--w-size) var(--w-mtime) var(--w-act);
+    height: var(--row-h); line-height: var(--row-h);
+    border-bottom: 0.0625em solid var(--line-soft); user-select: none; cursor: default;
+  }
+  .row:hover { background: var(--hover); }
+  .row.sel { background: var(--sel); }
+  .row .cell { font-size: 0.92em; padding: 0 0.65em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .row .c-name { display: flex; align-items: center; gap: 0.35em; }
+  .row .c-name .icon { flex: 0 0 auto; width: 1.4em; text-align: center; font-size: 0.9em; }
+  .row .c-name .name-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .row .c-num { text-align: right; color: var(--muted); }
+  .row .c-act { display: flex; align-items: center; gap: 0.25em; }
+  .row .c-act button { padding: 0.05em 0.45em; font-size: 0.8em; line-height: 1.5; }
+  .empty {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: var(--muted); pointer-events: none; font-size: 0.95em;
+  }
+  .staged {
+    flex: 0 0 22vw; min-width: 13em; max-width: 40vw;
+    border-left: 0.0625em solid var(--line); display: flex; flex-direction: column;
+    min-height: 0; background: #fcfcfd;
+  }
+  .staged-head {
+    flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
+    gap: 0.5em; padding: 0.5em 0.75em; border-bottom: 0.0625em solid var(--line);
+    font-size: 0.9em; font-weight: 600;
+  }
+  .staged-body { flex: 1 1 auto; overflow: auto; padding: 0.5em 0.75em; font-size: 0.88em; }
+  .staged-foot { flex: 0 0 auto; display: flex; justify-content: flex-end; padding: 0.5em 0.75em; border-top: 0.0625em solid var(--line); }
+  .frow { padding: 0.08em 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  footer.upload-zone {
+    flex: 0 0 auto; display: flex; align-items: center; gap: 0.5em;
+    padding: 0.4em 0.75em; border-top: 0.0625em solid var(--line); background: #fff; font-size: 0.9em;
+  }
+  .drop {
+    flex: 1 1 auto; border: 0.0625em dashed var(--line); border-radius: var(--radius);
+    padding: 0.45em 0.7em; color: var(--muted); text-align: center; cursor: pointer;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+  }
+  .drop.over { background: var(--sel); border-color: var(--accent); color: var(--fg); }
+  .upload-status { flex: 0 0 auto; color: var(--muted); font-size: 0.85em; min-width: 7em; text-align: right; }
+  #toasts { position: fixed; right: 1em; bottom: 1em; display: flex; flex-direction: column; gap: 0.45em; z-index: 50; max-width: 34vw; }
+  .toast {
+    background: #111827; color: #fff; padding: 0.5em 0.8em; border-radius: var(--radius);
+    font-size: 0.85em; box-shadow: 0 0.25em 0.75em rgba(0,0,0,0.18); word-break: break-word;
+  }
+  .toast.err { background: #b91c1c; }
+  .toast.ok { background: #15803d; }
+  .overlay {
+    position: fixed; inset: 0; z-index: 40; display: flex; align-items: center;
+    justify-content: center; padding: 2vh 2vw; background: rgba(17,24,39,0.35);
+  }
+  .modal {
+    display: flex; flex-direction: column; width: min(42em, 92vw); max-height: 88vh;
+    background: #fff; border-radius: 0.5em; box-shadow: 0 0.5em 2em rgba(0,0,0,0.2); overflow: hidden;
+  }
+  .modal.wide { width: min(60em, 96vw); }
+  .modal-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.5em;
+    padding: 0.65em 1em; border-bottom: 0.0625em solid var(--line); font-weight: 600;
+  }
+  .modal-body { padding: 0.9em 1em; overflow: auto; display: flex; flex-direction: column; gap: 0.6em; }
+  .modal-foot { display: flex; justify-content: flex-end; gap: 0.5em; padding: 0.65em 1em; border-top: 0.0625em solid var(--line); }
+  .icon-btn { border: none; background: transparent; font-size: 1.2em; line-height: 1; padding: 0 0.3em; color: var(--muted); }
+  .icon-btn:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+  .field { display: flex; align-items: center; gap: 0.6em; }
+  .field > label { flex: 0 0 5em; color: var(--muted); font-size: 0.9em; }
+  .editor {
+    width: 100%; height: 52vh; resize: vertical; font-size: 0.9em; line-height: 1.5;
+    font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    border: 0.0625em solid var(--line); border-radius: var(--radius); padding: 0.5em 0.65em;
+    white-space: pre; overflow: auto;
+  }
+  .tablewrap { max-height: 40vh; overflow: auto; border: 0.0625em solid var(--line); border-radius: var(--radius); }
+  .conflict-table { width: 100%; border-collapse: collapse; font-size: 0.85em; }
+  .conflict-table th, .conflict-table td { padding: 0.3em 0.55em; text-align: left; white-space: nowrap; border-bottom: 0.0625em solid var(--line-soft); }
+  .conflict-table th { color: var(--muted); font-weight: 500; background: #fafafa; }
+</style>
+</head>
+<body>
+
+<header>
+  <div id="pathbar" class="pathbar"></div>
+  <div class="toolbar">
+    <button type="button" id="btnRefresh">刷新</button>
+    <button type="button" id="btnMkdir">新建文件夹</button>
+    <button type="button" id="btnEdit">编辑</button>
+    <span class="sep"></span>
+    <button type="button" id="btnRename">重命名</button>
+    <button type="button" id="btnMove">移动</button>
+    <button type="button" id="btnDownload">下载</button>
+    <span class="sep"></span>
+    <button type="button" id="btnDelete" class="danger">删除</button>
+    <span class="grow"></span>
+    <span id="selInfo" class="muted" style="font-size:0.85em"></span>
+  </div>
+</header>
+
+<main>
+  <section class="list-pane">
+    <div class="list-head">
+      <div class="cell">名称</div>
+      <div class="cell" style="text-align:right">大小</div>
+      <div class="cell">修改时间</div>
+      <div class="cell">操作</div>
+    </div>
+    <div id="viewport" class="viewport"><div id="rows"></div></div>
+    <div id="empty" class="empty hidden">空文件夹</div>
+  </section>
+  <aside id="staged" class="staged hidden">
+    <div class="staged-head"><span>待合并</span><button type="button" id="btnClearStaged" class="icon-btn" title="clear">×</button></div>
+    <div id="stagedBody" class="staged-body"></div>
+    <div class="staged-foot"><button type="button" id="btnMergeStaged" class="primary">merge</button></div>
+  </aside>
+</main>
+
+<footer class="upload-zone">
+  <div id="drop" class="drop">把文件拖到这里，或点击选择文件（可直接拖文件夹）</div>
+  <div id="uploadStatus" class="upload-status"></div>
+</footer>
+
+<input type="file" id="fileInput" multiple class="hidden">
+<div id="toasts"></div>
+<div id="modalRoot"></div>
+
 <script>
-var path='/', staged=null, editPath='', editVer='';
-function E(id){return document.getElementById(id)}
-function tip(t){E('tip').textContent=t||''}
-function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
-function fmt(n){if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';return (n/1048576).toFixed(2)+' MB'}
-function tm(t){var d=new Date(t*1000);function p(x){return (x<10?'0':'')+x}return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())}
-function rpc(method,params){return fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({method:method,params:params||{}})}).then(function(r){return r.json().then(function(j){j.__status=r.status;return j})})}
-function download(p){location.href='/api/download?path='+encodeURIComponent(p)}
-function renderCrumb(){E('crumb').textContent=path==='/'?'/':'/'+path}
-function reload(){tip('加载中…');rpc('list',{path:path}).then(function(j){if(!j.ok){tip(j.reason||'失败');return}render(j.entries);tip('')}).catch(function(e){tip('请求失败: '+e)})}
-function render(list){var rows=E('rows');rows.innerHTML='';if(!list.length){rows.innerHTML='<tr><td colspan="4" style="color:#999">空文件夹</td></tr>'}list.forEach(function(it){var tr=document.createElement('tr');var p=path==='/'?it.name:path+it.name;var np=it.type==='dir'?p+'/':p;
-var n=document.createElement('td');n.className='name';n.textContent=it.name+(it.type==='dir'?'/':'');if(it.type==='dir'){n.style.cursor='pointer';n.onclick=function(){path=np;renderCrumb();reload()}}
-var sz=document.createElement('td');sz.textContent=it.type==='dir'?'-':fmt(it.size);
-var mt=document.createElement('td');mt.textContent=tm(it.mtime);
-var ac=document.createElement('td');ac.className='act';
-ac.appendChild(mk('下载',function(){download(np)}));
-if(it.type==='file'){ac.appendChild(mk('编辑',function(){openEdit(p)}))}
-ac.appendChild(mk('改名',function(){renameItem(np)}));
-ac.appendChild(mk('移动',function(){moveItem(np)}));
-ac.appendChild(mk('删除',function(){delItem(np,it.type==='dir')}));
-tr.appendChild(n);tr.appendChild(sz);tr.appendChild(mt);tr.appendChild(ac);rows.appendChild(tr)})}
-function mk(t,f){var b=document.createElement('button');b.textContent=t;b.onclick=f;return b}
-function renameItem(np){var v=prompt('新名称',np.split('/').filter(Boolean).pop());if(!v)return;rpc('rename',{src:np,newName:v}).then(function(j){if(!j.ok)alert(j.reason||'失败');reload()})}
-function moveItem(np){var v=prompt('移动到目录（以 / 开头、以 / 结尾）','/');if(!v)return;if(v.charAt(v.length-1)!=='/')v+='/';rpc('move',{src:np,destDir:v}).then(function(j){if(!j.ok)alert(j.reason||'失败');reload()})}
-function delItem(np,isDir){if(!confirm('确定删除 '+np+' ？'))return;rpc('delete',{path:np,recursive:isDir}).then(function(j){if(!j.ok)alert(j.reason||'失败');reload()})}
-function openEdit(p){rpc('read',{path:p}).then(function(j){if(!j.ok){alert(j.reason||'失败');return}editPath=p;editVer=j.version;showDlg('<div style="margin-bottom:6px">'+esc(p)+'</div><textarea id="ta"></textarea><div class="bar" style="margin-top:8px"><button id="save" class="go">保存</button><button id="close">取消</button></div>');E('ta').value=j.content;E('close').onclick=closeDlg;E('save').onclick=function(){saveText(false)}})}
-function saveText(force){rpc('write',{path:editPath,content:E('ta').value,version:force?'':editVer,force:force}).then(function(j){if(j.ok){tip('已保存');closeDlg();return}if(j.__status===409){if(confirm('文件已被修改，是否覆盖？'))saveText(true)}else alert(j.reason||'保存失败')})}
-function showDlg(html){E('dlg').innerHTML=html;E('mask').style.display='flex'}
-function closeDlg(){E('mask').style.display='none'}
-E('mask').onclick=function(e){if(e.target===E('mask'))closeDlg()}
-E('up').onclick=function(){if(path==='/')return;var s=path.split('/').filter(Boolean);s.pop();path=s.length?'/'+s.join('/')+'/':'/';renderCrumb();reload()}
-E('refresh').onclick=reload
-E('mkdir').onclick=function(){var v=prompt('文件夹名称');if(!v)return;rpc('mkdir',{path:path,name:v}).then(function(j){if(!j.ok)alert(j.reason||'失败');reload()})}
-E('pick').onclick=function(){E('f').click()}
-E('f').onchange=function(){var fs=E('f').files;if(!fs.length)return;var fd=new FormData();for(var i=0;i<fs.length;i++){fd.append('files',fs[i],fs[i].webkitRelativePath||fs[i].name)}tip('上传到暂存…');fetch('/api/upload',{method:'POST',body:fd}).then(function(r){return r.json()}).then(function(j){if(!j.ok){tip(j.reason||'上传失败');return}staged=j.tmpDir;E('merge').disabled=false;tip('已暂存 '+fs.length+' 个文件，点 merge 合并到当前目录');E('f').value=''}).catch(function(e){tip('上传失败: '+e)})}
-E('merge').onclick=function(){if(!staged)return;doMerge(false)}
-function doMerge(force){rpc('merge',{tmpDir:staged,destDir:path,force:force}).then(function(j){if(j.ok){staged=null;E('merge').disabled=true;tip('合并完成');reload();return}if(j.__status===409){var names=(j.conflicts||[]).join('、');if(confirm('以下文件已存在，是否覆盖？\\n'+names))doMerge(true);return}tip(j.reason||'合并失败')})}
-renderCrumb();reload();
-</script></body></html>`;
+var path = '/';
+var list = [];
+var sel = null;
+var staged = null;
+var stagedNames = [];
+
+function E(id) { return document.getElementById(id); }
+function toast(msg, kind) {
+  var d = document.createElement('div');
+  d.className = 'toast' + (kind ? ' ' + kind : '');
+  d.textContent = msg;
+  E('toasts').appendChild(d);
+  setTimeout(function () { d.remove(); }, kind === 'err' ? 5000 : 2600);
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+function fmt(n) { if (n < 1024) return n + ' B'; if (n < 1048576) return (n / 1024).toFixed(1) + ' KB'; return (n / 1048576).toFixed(2) + ' MB'; }
+function tm(t) {
+  var d = new Date(t * 1000);
+  function p(x) { return (x < 10 ? '0' : '') + x; }
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+function abs(name) { return path === '/' ? '/' + name : path + name; }
+function api(method, params) {
+  return fetch('/api', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ method: method, params: params || {} })
+  }).then(function (r) { return r.json().then(function (j) { j.__status = r.status; return j; }); });
+}
+function renderPath() {
+  var bar = E('pathbar');
+  bar.innerHTML = '';
+  var root = document.createElement('span');
+  root.className = 'seg'; root.textContent = '/'; root.onclick = function () { go('/'); };
+  bar.appendChild(root);
+  var segs = path.split('/').filter(Boolean);
+  var acc = '';
+  segs.forEach(function (s) {
+    var sp = document.createElement('span'); sp.className = 'sep2'; sp.textContent = ' / '; bar.appendChild(sp);
+    acc += '/' + s;
+    var a = document.createElement('span'); a.className = 'seg'; a.textContent = s;
+    var target = acc + '/';
+    a.onclick = function () { go(target); };
+    bar.appendChild(a);
+  });
+}
+function go(p) { path = p; sel = null; renderPath(); reload(); }
+function reload() {
+  api('list', { path: path }).then(function (j) {
+    if (!j.ok) { toast(j.reason || '加载失败', 'err'); return; }
+    list = j.entries || [];
+    renderList();
+  }).catch(function (e) { toast('请求失败: ' + e, 'err'); });
+}
+function renderList() {
+  var rows = E('rows');
+  rows.innerHTML = '';
+  E('empty').className = list.length ? 'empty hidden' : 'empty';
+  list.forEach(function (it) {
+    var isDir = it.type === 'dir';
+    var tr = document.createElement('div');
+    tr.className = 'row' + (sel && sel.name === it.name ? ' sel' : '');
+    var n = document.createElement('div');
+    n.className = 'cell c-name';
+    n.innerHTML = '<span class="icon">' + (isDir ? '📁' : '📄') + '</span><span class="name-text">' + esc(it.name) + (isDir ? ' /' : '') + '</span>';
+    n.onclick = function () { sel = it; renderList(); updateSel(); };
+    n.ondblclick = function () { if (isDir) go(abs(it.name) + '/'); };
+    var sz = document.createElement('div'); sz.className = 'cell c-num'; sz.textContent = isDir ? '-' : fmt(it.size);
+    var mt = document.createElement('div'); mt.className = 'cell muted'; mt.textContent = tm(it.mtime);
+    var ac = document.createElement('div'); ac.className = 'cell c-act';
+    if (isDir) {
+      var bOpen = document.createElement('button'); bOpen.textContent = '打开'; bOpen.onclick = function () { go(abs(it.name) + '/'); }; ac.appendChild(bOpen);
+    } else {
+      var bDl = document.createElement('button'); bDl.textContent = '下载'; bDl.onclick = function () { download(abs(it.name)); }; ac.appendChild(bDl);
+      var bEd = document.createElement('button'); bEd.textContent = '编辑'; bEd.onclick = function () { openEdit(abs(it.name)); }; ac.appendChild(bEd);
+    }
+    tr.appendChild(n); tr.appendChild(sz); tr.appendChild(mt); tr.appendChild(ac);
+    rows.appendChild(tr);
+  });
+  updateSel();
+}
+function updateSel() {
+  E('selInfo').textContent = sel ? sel.name : '';
+  var editing = sel && sel.type === 'file';
+  E('btnEdit').disabled = !editing;
+  E('btnRename').disabled = !sel;
+  E('btnMove').disabled = !sel;
+  E('btnDelete').disabled = !sel;
+  E('btnDownload').disabled = !sel;
+}
+function download(p) { location.href = '/api/download?path=' + encodeURIComponent(p); }
+
+function showModal(title, bodyHTML, buttons, wide) {
+  var root = E('modalRoot');
+  root.innerHTML =
+    '<div class="overlay"><div class="modal' + (wide ? ' wide' : '') + '">' +
+    '<div class="modal-head"><span>' + esc(title) + '</span><button type="button" class="icon-btn" id="mClose">×</button></div>' +
+    '<div class="modal-body" id="mBody">' + bodyHTML + '</div>' +
+    '<div class="modal-foot" id="mFoot"></div></div></div>';
+  E('mClose').onclick = closeModal;
+  var foot = E('mFoot');
+  (buttons || []).forEach(function (b) {
+    var el = document.createElement('button');
+    el.type = 'button'; el.textContent = b.text;
+    if (b.kind === 'primary') el.className = 'primary';
+    if (b.kind === 'danger') el.className = 'danger';
+    el.onclick = function () { b.onClick(); };
+    foot.appendChild(el);
+  });
+  return root;
+}
+function closeModal() { E('modalRoot').innerHTML = ''; }
+
+function mkdirDialog() {
+  showModal('新建文件夹',
+    '<div class="field"><label>名称</label><input type="text" id="mName" value="新建文件夹"></div>',
+    [{ text: '取消', onClick: closeModal }, {
+      text: '创建', kind: 'primary', onClick: function () {
+        var name = E('mName').value.trim();
+        if (!name) { toast('名称不能为空', 'err'); return; }
+        api('mkdir', { path: path, name: name }).then(function (j) {
+          closeModal();
+          if (!j.ok) { toast(j.reason || '创建失败', 'err'); return; }
+          toast('已创建 ' + name, 'ok'); reload();
+        });
+      }
+    }]);
+  var inp = E('mName'); inp.focus(); inp.select();
+}
+function renameDialog() {
+  if (!sel) return;
+  var old = sel.name;
+  showModal('重命名',
+    '<div class="field"><label>新名称</label><input type="text" id="mName" value="' + esc(old) + '"></div>',
+    [{ text: '取消', onClick: closeModal }, {
+      text: '确定', kind: 'primary', onClick: function () {
+        var name = E('mName').value.trim();
+        if (!name) { toast('名称不能为空', 'err'); return; }
+        var np = sel.type === 'dir' ? abs(old) + '/' : abs(old);
+        api('rename', { src: np, newName: name }).then(function (j) {
+          closeModal();
+          if (!j.ok) { toast(j.reason || '重命名失败', 'err'); return; }
+          toast('已重命名', 'ok'); sel = null; reload();
+        });
+      }
+    }]);
+  var inp = E('mName'); inp.focus(); inp.select();
+}
+function moveDialog() {
+  if (!sel) return;
+  showModal('移动到',
+    '<div class="field"><label>目标目录</label><input type="text" id="mDest" value="/"></div>',
+    [{ text: '取消', onClick: closeModal }, {
+      text: '移动', kind: 'primary', onClick: function () {
+        var d = E('mDest').value.trim();
+        if (!d) { toast('目录不能为空', 'err'); return; }
+        if (d.charAt(d.length - 1) !== '/') d += '/';
+        var np = sel.type === 'dir' ? abs(sel.name) + '/' : abs(sel.name);
+        api('move', { src: np, destDir: d }).then(function (j) {
+          closeModal();
+          if (!j.ok) { toast(j.reason || '移动失败', 'err'); return; }
+          toast('已移动', 'ok'); sel = null; reload();
+        });
+      }
+    }]);
+  var inp = E('mDest'); inp.focus(); inp.select();
+}
+function deleteDialog() {
+  if (!sel) return;
+  var np = sel.type === 'dir' ? abs(sel.name) + '/' : abs(sel.name);
+  showModal('删除', '<div>确定删除 <b>' + esc(sel.name) + (sel.type === 'dir' ? '/' : '') + '</b> ？</div>',
+    [{ text: '取消', onClick: closeModal }, {
+      text: '删除', kind: 'danger', onClick: function () {
+        api('delete', { path: np, recursive: true }).then(function (j) {
+          closeModal();
+          if (!j.ok) { toast(j.reason || '删除失败', 'err'); return; }
+          toast('已删除', 'ok'); sel = null; reload();
+        });
+      }
+    }]);
+}
+function openEdit(p) {
+  api('read', { path: p }).then(function (j) {
+    if (!j.ok) { toast(j.reason || '读取失败', 'err'); return; }
+    var ver = j.version;
+    showModal('编辑 ' + p,
+      '<textarea class="editor" id="mText"></textarea>',
+      [{ text: '关闭', onClick: closeModal }, {
+        text: '保存', kind: 'primary', onClick: function () { saveEdit(p, ver, false); }
+      }], true);
+    E('mText').value = j.content;
+    E('mText').focus();
+  });
+}
+function saveEdit(p, ver, force) {
+  api('write', { path: p, content: E('mText').value, version: force ? '' : ver, force: force }).then(function (j) {
+    if (j.ok) { closeModal(); toast('已保存', 'ok'); reload(); return; }
+    if (j.__status === 409) {
+      showModal('文件已被修改', '<div>文件在别处被改过，是否覆盖？</div>',
+        [{ text: '取消', onClick: closeModal }, { text: '覆盖', kind: 'danger', onClick: function () { saveEdit(p, ver, true); } }]);
+      return;
+    }
+    toast(j.reason || '保存失败', 'err');
+  });
+}
+
+function setStaged(tmpDir, names) {
+  staged = tmpDir; stagedNames = names || [];
+  var box = E('staged');
+  if (!staged) { box.className = 'staged hidden'; renderList(); return; }
+  box.className = 'staged';
+  var body = E('stagedBody');
+  body.innerHTML = '<div class="muted" style="margin-bottom:0.4em">共 ' + stagedNames.length + ' 个文件，合并到 ' + esc(path) + '</div>';
+  stagedNames.slice(0, 200).forEach(function (n) {
+    var d = document.createElement('div'); d.className = 'frow'; d.textContent = n; body.appendChild(d);
+  });
+}
+function uploadFiles(files) {
+  if (!files || !files.length) return;
+  var fd = new FormData();
+  var names = [];
+  for (var i = 0; i < files.length; i++) {
+    var rel = files[i].webkitRelativePath || files[i].name;
+    fd.append('files', files[i], rel);
+    names.push(rel);
+  }
+  E('uploadStatus').textContent = '上传中…';
+  fetch('/api/upload', { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function (j) {
+    if (!j.ok) { E('uploadStatus').textContent = ''; toast(j.reason || '上传失败', 'err'); return; }
+    E('uploadStatus').textContent = '已暂存 ' + names.length + ' 个';
+    E('fileInput').value = '';
+    setStaged(j.tmpDir, names);
+    toast('已上传到暂存，点 merge 合并', 'ok');
+  }).catch(function (e) { E('uploadStatus').textContent = ''; toast('上传失败: ' + e, 'err'); });
+}
+function doMerge(force) {
+  if (!staged) return;
+  api('merge', { tmpDir: staged, destDir: path, force: force }).then(function (j) {
+    if (j.ok) {
+      setStaged(null, []);
+      E('uploadStatus').textContent = '';
+      toast('合并完成', 'ok'); reload(); return;
+    }
+    if (j.__status === 409) {
+      var rows = (j.conflicts || []).map(function (n) {
+        return '<tr><td>' + esc(n) + '</td></tr>';
+      }).join('');
+      showModal('文件冲突', '<div class="tablewrap"><table class="conflict-table"><thead><tr><th>已存在的文件</th></tr></thead><tbody>' + rows + '</tbody></table></div>',
+        [{ text: '取消', onClick: closeModal }, { text: '覆盖', kind: 'danger', onClick: function () { closeModal(); doMerge(true); } }]);
+      return;
+    }
+    toast(j.reason || '合并失败', 'err');
+  });
+}
+
+E('btnRefresh').onclick = reload;
+E('btnMkdir').onclick = mkdirDialog;
+E('btnEdit').onclick = function () { if (sel && sel.type === 'file') openEdit(abs(sel.name)); };
+E('btnRename').onclick = renameDialog;
+E('btnMove').onclick = moveDialog;
+E('btnDownload').onclick = function () { if (sel) download(sel.type === 'dir' ? abs(sel.name) + '/' : abs(sel.name)); };
+E('btnDelete').onclick = deleteDialog;
+E('btnClearStaged').onclick = function () { setStaged(null, []); E('uploadStatus').textContent = ''; };
+E('btnMergeStaged').onclick = function () { doMerge(false); };
+E('drop').onclick = function () { E('fileInput').click(); };
+E('fileInput').onchange = function () { uploadFiles(E('fileInput').files); };
+['dragenter', 'dragover'].forEach(function (ev) {
+  E('drop').addEventListener(ev, function (e) { e.preventDefault(); E('drop').className = 'drop over'; });
+});
+['dragleave', 'drop'].forEach(function (ev) {
+  E('drop').addEventListener(ev, function (e) { e.preventDefault(); E('drop').className = 'drop'; });
+});
+E('drop').addEventListener('drop', function (e) {
+  if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files);
+});
+renderPath(); reload();
+</script>
+</body>
+</html>`;
 
 function enc(s: string): Uint8Array {
   return new util.TextEncoder().encodeInto(s);
