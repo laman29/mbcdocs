@@ -25,7 +25,9 @@ struct Viewer {
   @State editing: boolean = false;
   @State editText: string = '';
   @State savedHint: boolean = false;
+  @State dirtyFlag: boolean = false;
   private checkpoint: string = '';
+  private savingGuard: boolean = false;
   private fullPath: string = '';
   private maxBytes: number = 1024;
   private contentScroller: Scroller = new Scroller();
@@ -50,6 +52,17 @@ struct Viewer {
     } catch (e) {
       popError(getContext(this), e);
     }
+  }
+
+  onBackPress(): boolean {
+    if (this.editing) {
+      if (this.dirtyFlag) {
+        return true;
+      }
+      this.editing = false;
+      return true;
+    }
+    return false;
   }
 
   private load(): void {
@@ -89,9 +102,7 @@ struct Viewer {
     return this.kind === 'text' && isText(this.name) && this.fileSize <= EDIT_MAX;
   }
 
-  private dirty(): boolean {
-    return this.editText !== this.checkpoint;
-  }
+
 
   private writeText(content: string): void {
     const data = new util.TextEncoder().encodeInto(content);
@@ -112,14 +123,21 @@ struct Viewer {
     this.checkpoint = this.text;
     this.editing = true;
     this.savedHint = false;
+    this.dirtyFlag = false;
   }
 
   private save(): void {
     try {
+      this.savingGuard = true;
       this.writeText(this.editText);
       this.text = this.editText;
       this.checkpoint = this.editText;
+      this.editText = this.checkpoint;
       this.savedHint = true;
+      this.dirtyFlag = false;
+      setTimeout(() => {
+        this.savingGuard = false;
+      }, 400);
       AppLog.instance().add('EDIT', `saved ${this.name}, ${this.fileSize} bytes`);
       setTimeout(() => {
         this.savedHint = false;
@@ -146,6 +164,7 @@ struct Viewer {
             this.writeText(this.checkpoint);
             this.text = this.checkpoint;
             this.editText = this.checkpoint;
+            this.dirtyFlag = false;
             this.editing = false;
             AppLog.instance().add('EDIT', `reverted ${this.name}`);
           } catch (e) {
@@ -157,7 +176,7 @@ struct Viewer {
   }
 
   private quitEdit(): void {
-    if (this.dirty()) {
+    if (this.dirtyFlag) {
       return;
     }
     this.editing = false;
@@ -197,8 +216,8 @@ struct Viewer {
             .borderRadius(8)
             .backgroundColor('#F2F2F2')
             .fontColor('#000000')
-            .enabled(!this.editing || !this.dirty())
-            .opacity(this.editing && this.dirty() ? 0.4 : 1)
+            .enabled(!this.editing || !this.dirtyFlag)
+            .opacity(this.editing && this.dirtyFlag ? 0.4 : 1)
             .onClick(() => {
               if (this.editing) {
                 this.quitEdit();
@@ -220,7 +239,11 @@ struct Viewer {
             .width('100%')
             .borderRadius(8)
             .onChange((v: string) => {
+              if (this.savingGuard) {
+                return;
+              }
               this.editText = v;
+              this.dirtyFlag = (v !== this.checkpoint);
             })
           Row({ space: 10 }) {
             Button('回档')
@@ -238,7 +261,7 @@ struct Viewer {
               .height(34)
               .layoutWeight(1)
               .borderRadius(8)
-              .backgroundColor(this.dirty() ? '#000000' : '#CCCCCC')
+              .backgroundColor(this.dirtyFlag ? '#000000' : '#CCCCCC')
               .fontColor('#FFFFFF')
               .onClick(() => {
                 this.save();
