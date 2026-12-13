@@ -13,7 +13,7 @@ struct About {
   private scroller: Scroller = new Scroller();
 
   private items: AboutItem[] = [
-    { label: '版本', value: 'v0-261212' },
+    { label: '版本', value: 'v0-261213' },
     { label: 'qq交流群', value: '287438303' },
     { label: '开放源代码许可', value: 'MIT Lisence' },
     { label: '源代码仓库', value: 'https://github.com/laman29/mbcdocs' },
