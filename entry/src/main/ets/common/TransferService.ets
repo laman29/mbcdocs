@@ -673,6 +673,9 @@ class RpcReq {
 class ConnCtx {
   conn: socket.TCPSocketConnection;
   pending: Uint8Array = new Uint8Array(0);
+  chunks: Uint8Array[] = [];
+  bodyLen: number = 0;
+  body: Uint8Array = new Uint8Array(0);
   method: string = '';
   url: string = '';
   boundary: string = '';
@@ -726,6 +729,7 @@ export class TransferService {
   private server: socket.TCPSocketServer | null = null;
   private rootDir: string = '';
   private conns: ConnCtx[] = [];
+  private uploadedCount: number = 0;
   private totalBytes: number = 0;
   private gotBytes: number = 0;
   private t0: number = 0;
@@ -768,6 +772,11 @@ export class TransferService {
     }
     this.ip = ip;
     this.doneCount = 0;
+    this.uploadedCount = 0;
+    try {
+      this.rmTree(this.rootDir + '/.upload');
+    } catch (e) {
+    }
     for (let p = 55555; p <= 55559; p++) {
       const srv = socket.constructTCPSocketServerInstance();
       try {
@@ -835,12 +844,11 @@ export class TransferService {
 
   private onData(ctx: ConnCtx, chunk: ArrayBuffer): void {
     const add = new Uint8Array(chunk);
-    const merged = new Uint8Array(ctx.pending.length + add.length);
-    merged.set(ctx.pending, 0);
-    merged.set(add, ctx.pending.length);
-    ctx.pending = merged;
-
     if (ctx.headerEnd < 0) {
+      const merged = new Uint8Array(ctx.pending.length + add.length);
+      merged.set(ctx.pending, 0);
+      merged.set(add, ctx.pending.length);
+      ctx.pending = merged;
       const he = findBytes(ctx.pending, ascii('\r\n\r\n'), 0);
       if (he < 0) {
         return;
@@ -868,20 +876,37 @@ export class TransferService {
           }
         }
       }
+      const rest = ctx.pending.subarray(ctx.headerEnd);
+      if (rest.length > 0) {
+        ctx.chunks.push(new Uint8Array(rest));
+        ctx.bodyLen = rest.length;
+      }
+      ctx.pending = new Uint8Array(0);
       if (ctx.method === 'POST') {
         this.totalBytes = ctx.contentLength;
-        this.gotBytes = 0;
+        this.gotBytes = ctx.bodyLen;
         this.t0 = Date.now();
       }
+    } else if (ctx.method === 'POST' && !ctx.done) {
+      ctx.chunks.push(add);
+      ctx.bodyLen += add.length;
+      this.gotBytes = ctx.bodyLen;
     }
 
     if (ctx.method === 'POST') {
-      const bodyLen = ctx.pending.length - ctx.headerEnd;
-      this.gotBytes = bodyLen;
-      this.updateProgress();
-      if (bodyLen < ctx.contentLength) {
+      if (ctx.contentLength > 262144) {
+        this.updateProgress();
+      }
+      if (ctx.bodyLen < ctx.contentLength) {
         return;
       }
+      const body = new Uint8Array(ctx.bodyLen);
+      let off = 0;
+      for (const part of ctx.chunks) {
+        body.set(part, off);
+        off += part.length;
+      }
+      ctx.body = body;
     }
     if (ctx.done) {
       return;
@@ -889,7 +914,6 @@ export class TransferService {
     ctx.done = true;
     this.dispatch(ctx);
   }
-
   private updateProgress(): void {
     if (this.totalBytes <= 0) {
       return;
@@ -931,7 +955,7 @@ export class TransferService {
         this.finish(ctx);
         return;
       }
-      const body = ctx.pending.subarray(ctx.headerEnd);
+      const body = ctx.body;
       if (ctx.method === 'POST' && route === '/api/upload') {
         this.handleUpload(ctx, body, ctx.boundary);
         return;
@@ -1356,7 +1380,6 @@ export class TransferService {
         }
         this.mergeTree(tmpDir, destDir, force);
         this.rmTree(tmpDir);
-        this.status = '全部完成';
         this.sendJson(ctx, 200, this.respOk());
         this.finish(ctx);
         return;
@@ -1451,9 +1474,10 @@ export class TransferService {
       const tmpV = '/.upload/' + Date.now() + '/';
       const tmpReal = this.safePath(tmpV);
       this.mkdirs(tmpReal);
-      this.saveMultipart(body, boundary, tmpReal);
-      this.status = '全部完成';
+      const n = this.saveMultipart(body, boundary, tmpReal);
+      this.uploadedCount = this.uploadedCount + n;
       this.doneCount = this.doneCount + 1;
+      this.status = '成功上传' + this.uploadedCount + '个文件';
       this.sendJson(ctx, 200, this.respTmp(tmpV));
     } catch (e) {
       this.sendJson(ctx, 500, this.respErr(String(e)));
@@ -1461,10 +1485,11 @@ export class TransferService {
     this.finish(ctx);
   }
 
-  private saveMultipart(body: Uint8Array, boundary: string, tmpReal: string): void {
+  private saveMultipart(body: Uint8Array, boundary: string, tmpReal: string): number {
     if (boundary === '') {
-      return;
+      return 0;
     }
+    let count = 0;
     const delim = ascii('--' + boundary);
     const sep = ascii('\r\n\r\n');
     let pos = findBytes(body, delim, 0);
@@ -1512,10 +1537,12 @@ export class TransferService {
           }
           target = target + '/' + safe[safe.length - 1];
           this.writeAll(target, body.subarray(headerEnd + 4, contentEnd));
+          count = count + 1;
         }
       }
       pos = next;
     }
+    return count;
   }
 
   private static pickFileName(headerText: string): string {
@@ -1554,7 +1581,6 @@ export class TransferService {
         const base = real.substring(real.lastIndexOf('/') + 1);
         this.collectZip(real, base + '/', entries);
         const zip = this.buildZip(entries);
-        this.status = '全部完成';
         this.sendBytes(ctx, 200, 'application/zip',
           zip, 'Content-Disposition: attachment; filename="files.zip"\r\n');
         this.finish(ctx);
@@ -1567,7 +1593,6 @@ export class TransferService {
         return;
       }
       const data = this.readAll(real);
-      this.status = '全部完成';
       const name = real.substring(real.lastIndexOf('/') + 1);
       this.sendBytes(ctx, 200, 'application/octet-stream', data,
         `Content-Disposition: attachment; filename="${name}"\r\n`);
