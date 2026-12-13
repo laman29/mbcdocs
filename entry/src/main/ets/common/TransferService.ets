@@ -485,25 +485,45 @@ function uploadPending() {
     toast('已上传到暂存，点 merge 合并', 'ok');
   }).catch(function (e) { E('uploadStatus').textContent = ''; toast('上传失败: ' + e, 'err'); });
 }
+function existsName(name) {
+  for (var i = 0; i < list.length; i++) { if (list[i].name === name) return true; }
+  return false;
+}
+function suggestName(base, ext) {
+  var name = base + ext;
+  if (!existsName(name)) return name;
+  for (var n = 1; n < 1000; n++) {
+    var cand = base + '(' + n + ')' + ext;
+    if (!existsName(cand)) return cand;
+  }
+  return name;
+}
+function createFile(name, force) {
+  var np = (path === '/' ? '/' : path) + name;
+  api('write', { path: np, content: '', version: '', force: force }).then(function (j) {
+    if (!j.ok) { toast(j.reason || '创建失败', 'err'); return; }
+    closeModal();
+    toast('已创建 ' + name, 'ok');
+    reload();
+    openEdit(np);
+  });
+}
 function newFileDialog() {
+  var sug = suggestName('未命名', '.txt');
   showModal('新建文件',
-    '<div class="field"><label>名称</label><input type="text" id="mName" value="未命名.txt"></div>',
+    '<div class="field"><label>名称</label><input type="text" id="mName" value="' + esc(sug) + '"></div>',
     [{ text: '取消', onClick: closeModal }, {
       text: '创建', kind: 'primary', onClick: function () {
         var name = E('mName').value.trim();
         if (!name) { toast('名称不能为空', 'err'); return; }
-        var np = (path === '/' ? '/' : path) + name;
-        api('write', { path: np, content: '', version: '' }).then(function (j) {
-          closeModal();
-          if (!j.ok) { toast(j.reason || '创建失败', 'err'); return; }
-          toast('已创建 ' + name, 'ok');
-          reload();
-          openEdit(np);
-        });
+        if (!existsName(name)) { createFile(name, false); return; }
+        showModal('文件已存在', '<div><b>' + esc(name) + '</b> 已存在，是否覆盖为空文件？</div>',
+          [{ text: '取消', onClick: function () { closeModal(); newFileDialog(); } },
+          { text: '覆盖', kind: 'danger', onClick: function () { createFile(name, true); } }]);
       }
     }]);
-}
-function doMerge(force) {
+  E('mName').value = sug;
+}function doMerge(force) {
   if (!staged) return;
   api('merge', { tmpDir: staged, destDir: path, force: force }).then(function (j) {
     if (j.ok) {
