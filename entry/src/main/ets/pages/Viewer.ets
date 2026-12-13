@@ -27,6 +27,7 @@ struct Viewer {
   @State savedHint: boolean = false;
   @State dirtyFlag: boolean = false;
   private checkpoint: string = '';
+  private savedText: string = '';
   private savingGuard: boolean = false;
   private fullPath: string = '';
   private maxBytes: number = 1024;
@@ -121,6 +122,7 @@ struct Viewer {
   private startEdit(): void {
     this.editText = this.text;
     this.checkpoint = this.text;
+    this.savedText = this.text;
     this.editing = true;
     this.savedHint = false;
     this.dirtyFlag = false;
@@ -131,8 +133,7 @@ struct Viewer {
       this.savingGuard = true;
       this.writeText(this.editText);
       this.text = this.editText;
-      this.checkpoint = this.editText;
-      this.editText = this.checkpoint;
+      this.savedText = this.editText;
       this.savedHint = true;
       this.dirtyFlag = false;
       setTimeout(() => {
@@ -164,6 +165,7 @@ struct Viewer {
             this.writeText(this.checkpoint);
             this.text = this.checkpoint;
             this.editText = this.checkpoint;
+            this.savedText = this.checkpoint;
             this.dirtyFlag = false;
             this.editing = false;
             AppLog.instance().add('EDIT', `reverted ${this.name}`);
@@ -243,7 +245,7 @@ struct Viewer {
                 return;
               }
               this.editText = v;
-              this.dirtyFlag = (v !== this.checkpoint);
+              this.dirtyFlag = (v !== this.savedText);
             })
           Row({ space: 10 }) {
             Button('回档')
