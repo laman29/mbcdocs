@@ -676,6 +676,9 @@ class ConnCtx {
   chunks: Uint8Array[] = [];
   bodyLen: number = 0;
   body: Uint8Array = new Uint8Array(0);
+  sink: MultipartSink | null = null;
+  tmpV: string = '';
+  tmpReal: string = '';
   method: string = '';
   url: string = '';
   boundary: string = '';
@@ -707,6 +710,137 @@ class Resp {
   content?: string;
   version?: string;
   tmpDir?: string;
+}
+class MultipartSink {
+  private delim: Uint8Array;
+  private buf: Uint8Array = new Uint8Array(0);
+  private tmpReal: string = '';
+  private fd: number = -1;
+  private inBody: boolean = false;
+  private count: number = 0;
+
+  constructor(tmpReal: string, boundary: string) {
+    this.tmpReal = tmpReal;
+    this.delim = ascii('\r\n--' + boundary);
+  }
+
+  feed(data: Uint8Array): void {
+    if (data.length > 0) {
+      const merged = new Uint8Array(this.buf.length + data.length);
+      merged.set(this.buf, 0);
+      merged.set(data, this.buf.length);
+      this.buf = merged;
+    }
+    this.pump();
+  }
+
+  finish(): number {
+    this.pump();
+    this.closeFile();
+    return this.count;
+  }
+
+  private pump(): void {
+    let guard = 0;
+    while (guard < 100000) {
+      guard++;
+      if (!this.inBody) {
+        const he = findBytes(this.buf, ascii('\r\n\r\n'), 0);
+        if (he < 0) {
+          return;
+        }
+        const head = dec(this.buf.subarray(0, he));
+        this.buf = this.copy(this.buf.subarray(he + 4));
+        const name = TransferService.pickFileName(head);
+        if (name === '') {
+          const d0 = findBytes(this.buf, this.delim, 0);
+          if (d0 < 0) {
+            return;
+          }
+          this.buf = this.copy(this.buf.subarray(d0 + this.delim.length));
+          this.skipLead();
+          continue;
+        }
+        this.startFile(name);
+        this.inBody = true;
+        continue;
+      }
+      const d = findBytes(this.buf, this.delim, 0);
+      if (d < 0) {
+        const keep = this.delim.length + 1;
+        if (this.buf.length > keep) {
+          this.writeSlice(this.buf.subarray(0, this.buf.length - keep));
+          this.buf = this.copy(this.buf.subarray(this.buf.length - keep));
+        }
+        return;
+      }
+      this.writeSlice(this.buf.subarray(0, d));
+      this.closeFile();
+      this.inBody = false;
+      this.buf = this.copy(this.buf.subarray(d + this.delim.length));
+      this.skipLead();
+    }
+  }
+
+  private skipLead(): void {
+    if (this.buf.length >= 2 && this.buf[0] === 45 && this.buf[1] === 45) {
+      this.buf = this.copy(this.buf.subarray(2));
+    }
+    if (this.buf.length >= 2 && this.buf[0] === 13 && this.buf[1] === 10) {
+      this.buf = this.copy(this.buf.subarray(2));
+    }
+  }
+
+  private copy(a: Uint8Array): Uint8Array {
+    const out = new Uint8Array(a.length);
+    out.set(a, 0);
+    return out;
+  }
+
+  private startFile(name: string): void {
+    const rel = name.split('\\').join('/');
+    const parts = rel.split('/');
+    const safe: string[] = [];
+    for (const part of parts) {
+      if (part === '' || part === '.' || part === '..') {
+        continue;
+      }
+      safe.push(part);
+    }
+    if (safe.length === 0) {
+      this.fd = -1;
+      return;
+    }
+    let dir = this.tmpReal;
+    for (let i = 0; i < safe.length - 1; i++) {
+      dir = dir + '/' + safe[i];
+      try {
+        fs.mkdirSync(dir);
+      } catch (e) {
+      }
+    }
+    const target = dir + '/' + safe[safe.length - 1];
+    this.fd = fs.openSync(target, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC).fd;
+    this.count = this.count + 1;
+  }
+
+  private writeSlice(data: Uint8Array): void {
+    if (this.fd < 0 || data.length === 0) {
+      return;
+    }
+    const buf = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+    fs.writeSync(this.fd, buf);
+  }
+
+  private closeFile(): void {
+    if (this.fd >= 0) {
+      try {
+        fs.closeSync(this.fd);
+      } catch (e) {
+      }
+      this.fd = -1;
+    }
+  }
 }
 class ZipEntry {
   name: string = '';
@@ -872,23 +1006,43 @@ export class TransferService {
         } else if (key === 'content-type') {
           const bi = val.indexOf('boundary=');
           if (bi >= 0) {
-            ctx.boundary = val.substring(bi + 9).trim();
+            let b = val.substring(bi + 9).trim();
+            if (b.startsWith('"') && b.endsWith('"')) {
+              b = b.substring(1, b.length - 1);
+            }
+            ctx.boundary = b;
           }
         }
       }
-      const rest = ctx.pending.subarray(ctx.headerEnd);
-      if (rest.length > 0) {
-        ctx.chunks.push(new Uint8Array(rest));
-        ctx.bodyLen = rest.length;
-      }
+      const rest = ctx.pending.length > ctx.headerEnd
+        ? new Uint8Array(ctx.pending.subarray(ctx.headerEnd)) : new Uint8Array(0);
       ctx.pending = new Uint8Array(0);
       if (ctx.method === 'POST') {
         this.totalBytes = ctx.contentLength;
-        this.gotBytes = ctx.bodyLen;
         this.t0 = Date.now();
+        if (ctx.url.startsWith('/api/upload')) {
+          ctx.tmpV = '/.upload/' + Date.now() + '/';
+          ctx.tmpReal = this.safePath(ctx.tmpV);
+          this.mkdirs(ctx.tmpReal);
+          ctx.sink = new MultipartSink(ctx.tmpReal, ctx.boundary);
+        }
       }
+      if (ctx.sink !== null) {
+        ctx.sink.feed(rest);
+        ctx.bodyLen = rest.length;
+      } else if (ctx.method === 'POST') {
+        if (rest.length > 0) {
+          ctx.chunks.push(rest);
+        }
+        ctx.bodyLen = rest.length;
+      }
+      this.gotBytes = ctx.bodyLen;
     } else if (ctx.method === 'POST' && !ctx.done) {
-      ctx.chunks.push(add);
+      if (ctx.sink !== null) {
+        ctx.sink.feed(add);
+      } else {
+        ctx.chunks.push(add);
+      }
       ctx.bodyLen += add.length;
       this.gotBytes = ctx.bodyLen;
     }
@@ -900,6 +1054,27 @@ export class TransferService {
       if (ctx.bodyLen < ctx.contentLength) {
         return;
       }
+    }
+    if (ctx.done) {
+      return;
+    }
+    ctx.done = true;
+
+    if (ctx.sink !== null) {
+      try {
+        const n = ctx.sink.finish();
+        this.uploadedCount = this.uploadedCount + n;
+        this.doneCount = this.doneCount + 1;
+        this.status = '成功上传' + this.uploadedCount + '个文件';
+        this.sendJson(ctx, 200, this.respTmp(ctx.tmpV));
+      } catch (e) {
+        this.sendJson(ctx, 500, this.respErr(String(e)));
+      }
+      this.finish(ctx);
+      return;
+    }
+
+    if (ctx.method === 'POST' && ctx.contentLength > 0) {
       const body = new Uint8Array(ctx.bodyLen);
       let off = 0;
       for (const part of ctx.chunks) {
@@ -908,10 +1083,6 @@ export class TransferService {
       }
       ctx.body = body;
     }
-    if (ctx.done) {
-      return;
-    }
-    ctx.done = true;
     this.dispatch(ctx);
   }
   private updateProgress(): void {
@@ -920,6 +1091,9 @@ export class TransferService {
     }
     const done = Math.min(this.gotBytes, this.totalBytes);
     const remain = this.totalBytes - done;
+    if (remain <= 0) {
+      return;
+    }
     const remainMiB = (remain / 1024 / 1024).toFixed(2);
     let eta = 0;
     const dt = (Date.now() - this.t0) / 1000;
@@ -1545,7 +1719,7 @@ export class TransferService {
     return count;
   }
 
-  private static pickFileName(headerText: string): string {
+  static pickFileName(headerText: string): string {
     const lower = headerText.toLowerCase();
     const idx = lower.indexOf('filename="');
     if (idx < 0) {
