@@ -252,8 +252,10 @@ function renderPath() {
   bar.appendChild(root);
   var segs = path.split('/').filter(Boolean);
   var acc = '';
-  segs.forEach(function (s) {
-    var sp = document.createElement('span'); sp.className = 'sep2'; sp.textContent = '/'; bar.appendChild(sp);
+  segs.forEach(function (s, i) {
+    if (i > 0) {
+      var sp = document.createElement('span'); sp.className = 'sep2'; sp.textContent = '/'; bar.appendChild(sp);
+    }
     acc += '/' + s;
     var a = document.createElement('span'); a.className = 'seg'; a.textContent = s;
     var target = acc + '/';
