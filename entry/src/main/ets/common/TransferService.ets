@@ -253,13 +253,16 @@ function renderPath() {
   var segs = path.split('/').filter(Boolean);
   var acc = '';
   segs.forEach(function (s) {
-    var sp = document.createElement('span'); sp.className = 'sep2'; sp.textContent = ' / '; bar.appendChild(sp);
+    var sp = document.createElement('span'); sp.className = 'sep2'; sp.textContent = '/'; bar.appendChild(sp);
     acc += '/' + s;
     var a = document.createElement('span'); a.className = 'seg'; a.textContent = s;
     var target = acc + '/';
     a.onclick = function () { go(target); };
     bar.appendChild(a);
   });
+  if (segs.length) {
+    var tail = document.createElement('span'); tail.className = 'sep2'; tail.textContent = '/'; bar.appendChild(tail);
+  }
 }
 function go(p) { path = p; sel = null; renderPath(); reload(); }
 function reload() {
