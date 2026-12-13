@@ -278,8 +278,9 @@ function renderList() {
     var n = document.createElement('div');
     n.className = 'cell c-name';
     n.innerHTML = '<span class="icon">' + (isDir ? '📁' : '📄') + '</span><span class="name-text">' + esc(it.name) + (isDir ? ' /' : '') + '</span>';
-    n.onclick = function () { sel = it; renderList(); updateSel(); };
-    n.ondblclick = function () { if (isDir) go(abs(it.name) + '/'); };
+    n.onclick = function (e) { onRowClick(e, it); };
+    n.ondblclick = function () { if (!isDir) openEdit(abs(it.name)); };
+    n.oncontextmenu = function (e) { e.preventDefault(); onRowClick(e, it); };
     var sz = document.createElement('div'); sz.className = 'cell c-num'; sz.textContent = isDir ? '-' : fmt(it.size);
     var mt = document.createElement('div'); mt.className = 'cell muted'; mt.textContent = tm(it.mtime);
     var ac = document.createElement('div'); ac.className = 'cell c-act';
@@ -293,6 +294,12 @@ function renderList() {
     rows.appendChild(tr);
   });
   updateSel();
+}
+var lastNavAt = 0;
+function onRowClick(e, it) {
+  if (lastNavAt && Date.now() - lastNavAt < 280) return;
+  if (it.type === 'dir') { lastNavAt = Date.now(); go(abs(it.name) + '/'); return; }
+  sel = it; renderList(); updateSel();
 }
 function updateSel() {
   E('selInfo').textContent = sel ? sel.name : '';
@@ -340,7 +347,6 @@ function mkdirDialog() {
         });
       }
     }]);
-  var inp = E('mName'); inp.focus(); inp.select();
 }
 function renameDialog() {
   if (!sel) return;
@@ -359,7 +365,6 @@ function renameDialog() {
         });
       }
     }]);
-  var inp = E('mName'); inp.focus(); inp.select();
 }
 function moveDialog() {
   if (!sel) return;
@@ -378,7 +383,6 @@ function moveDialog() {
         });
       }
     }]);
-  var inp = E('mDest'); inp.focus(); inp.select();
 }
 function deleteDialog() {
   if (!sel) return;
@@ -404,7 +408,6 @@ function openEdit(p) {
         text: '保存', kind: 'primary', onClick: function () { saveEdit(p, ver, false); }
       }], true);
     E('mText').value = j.content;
-    E('mText').focus();
   });
 }
 function saveEdit(p, ver, force) {
@@ -492,7 +495,6 @@ function newFileDialog() {
         });
       }
     }]);
-  var inp = E('mName'); inp.focus(); inp.select();
 }
 function doMerge(force) {
   if (!staged) return;
