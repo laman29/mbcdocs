@@ -8,6 +8,12 @@ interface ChangeItem {
 
 const CHANGES: ChangeItem[] = [
   {
+    title: 'v0-261212 · 构建 23（2026.12.13）',
+    details: [
+      '首次启动在主文件夹生成 3 个示例文件：笔记.md、读书笔记.txt、训练计划.json'
+    ]
+  },
+  {
     title: 'v0-261212 · 构建 22（2026.12.13）',
     details: [
       '回退到「原生表冠」版本：四页为 List + focusable/focusOnTouch/defaultFocus/digitalCrownSensitivity，无手动滚动与诊断日志'

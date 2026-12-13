@@ -2,7 +2,7 @@ import { router } from '@kit.ArkUI';
 import { ArcList, ArcListItem } from '@kit.ArkUI';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
-import { FileEntry, humanSize, joinPath, listDirs, listFiles, relPath } from '../common/FsUtil';
+import { FileEntry, humanSize, joinPath, listDirs, listFiles, relPath, seedDemo } from '../common/FsUtil';
 import { TransferService } from '../common/TransferService';
 import { AppLog } from '../common/AppLog';
 import { popError, popInfo } from '../common/Errors';
@@ -42,6 +42,7 @@ struct Index {
       this.root = ctx.filesDir;
       this.svc.setRoot(this.root);
       this.svc.refreshIp();
+      seedDemo(this.root);
       this.refresh();
       this.poll();
       this.pollTimer = setInterval(() => {
