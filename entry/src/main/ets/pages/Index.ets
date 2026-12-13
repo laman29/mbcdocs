@@ -231,45 +231,79 @@ struct Index {
   PageMinus() {
     Column() {
       Column() {
-        Text(this.compactPath())
-          .fontSize(12)
-          .fontColor('#000000')
-          .maxLines(1)
-          .textOverflow({ overflow: TextOverflow.Ellipsis })
-          .width('100%')
-        Text(`${this.dirs.length} 个子文件夹 · ${this.files.length} 个子文件`)
-          .fontSize(11)
-          .fontColor('#555555')
-          .width('100%')
-          .margin({ top: 2, bottom: 4 })
-        ArcList({ scroller: this.minusScroller }) {
+        ArcList({ scroller: this.minusScroller, initialIndex: 1 }) {
+          ArcListItem() {
+            Column() {
+              Text(this.compactPath())
+                .fontSize(13)
+                .fontColor('#000000')
+                .width('100%')
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .textAlign(TextAlign.Center)
+              Text(`${this.dirs.length} 个子文件夹 · ${this.files.length} 个子文件`)
+                .fontSize(10)
+                .fontColor('#777777')
+                .width('100%')
+                .textAlign(TextAlign.Center)
+                .margin({ top: 1 })
+            }
+            .alignItems(HorizontalAlign.Center)
+            .width('72%')
+            .height(52)
+            .justifyContent(FlexAlign.Center)
+            .padding({ left: 10, right: 10 })
+          }
+          .height(52)
+          .autoScale(false)
           if (this.segs.length > 0) {
             ArcListItem() {
-              Text('..')
-                .fontSize(15)
-                .fontColor('#000000')
-                .width('72%')
-                .height(38)
-                .textAlign(TextAlign.Center)
-                .borderRadius(10)
-                .backgroundColor('#F2F2F2')
-                .margin({ bottom: 4 })
-                .onClick(() => this.goUp())
+              Column() {
+                Text('..')
+                  .fontSize(14)
+                  .fontColor('#000000')
+                  .width('100%')
+                Text('上一级')
+                  .fontSize(10)
+                  .fontColor('#777777')
+                  .width('100%')
+              }
+              .alignItems(HorizontalAlign.Start)
+              .width('72%')
+              .height(52)
+              .justifyContent(FlexAlign.Center)
+              .padding({ left: 10, right: 10 })
+              .borderRadius(10)
+              .border({ width: 1, color: '#DDDDDD' })
+              .margin({ bottom: 4 })
+              .onClick(() => this.goUp())
             }
             .autoScale(true)
           }
           ForEach(this.dirs, (d: string) => {
             ArcListItem() {
-              Text(d + '/')
-                .fontSize(15)
-                .fontColor('#000000')
-                .width('72%')
-                .height(38)
-                .textAlign(TextAlign.Center)
-                .borderRadius(10)
-                .backgroundColor('#F7F7F7')
-                .margin({ bottom: 4 })
-                .onClick(() => this.enterDir(d))
+              Column() {
+                Text(d)
+                  .fontSize(14)
+                  .fontColor('#000000')
+                  .width('100%')
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                Text('文件夹')
+                  .fontSize(10)
+                  .fontColor('#777777')
+                  .width('100%')
+                  .margin({ top: 1 })
+              }
+              .alignItems(HorizontalAlign.Start)
+              .width('72%')
+              .height(52)
+              .justifyContent(FlexAlign.Center)
+              .padding({ left: 10, right: 10 })
+              .borderRadius(10)
+              .border({ width: 1, color: '#DDDDDD' })
+              .margin({ bottom: 4 })
+              .onClick(() => this.enterDir(d))
             }
             .autoScale(true)
           })
@@ -288,6 +322,7 @@ struct Index {
         .layoutWeight(1)
         .width('100%')
         .scrollBar(BarState.Off)
+        .clip(false)
         .focusable(true)
         .focusOnTouch(true)
         .id('minusList')
@@ -302,7 +337,6 @@ struct Index {
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
   }
-
   @Builder
   PageZero() {
     Column() {

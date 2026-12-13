@@ -119,7 +119,9 @@ const PAGE: string = `<!doctype html>
     transition: background 0.15s, border-color 0.15s, color 0.15s;
   }
   .drop.over { background: var(--sel); border-color: var(--accent); color: var(--fg); }
-  .upload-status { flex: 0 0 auto; color: var(--muted); font-size: 0.85em; min-width: 7em; text-align: right; }
+  .upload-status { flex: 0 0 auto; color: var(--muted); font-size: 0.85em; min-width: 6em; text-align: right; }
+  .queue { flex: 0 1 32vw; max-height: 4.2em; overflow: auto; font-size: 0.8em; color: var(--muted); border-left: 0.0625em solid var(--line); padding-left: 0.6em; }
+  .upbtns { display: flex; gap: 0.4em; flex: 0 0 auto; }
   #toasts { position: fixed; right: 1em; bottom: 1em; display: flex; flex-direction: column; gap: 0.45em; z-index: 50; max-width: 34vw; }
   .toast {
     background: #111827; color: #fff; padding: 0.5em 0.8em; border-radius: var(--radius);
@@ -165,6 +167,7 @@ const PAGE: string = `<!doctype html>
   <div class="toolbar">
     <button type="button" id="btnRefresh">刷新</button>
     <button type="button" id="btnMkdir">新建文件夹</button>
+    <button type="button" id="btnNewFile">新建文件</button>
     <button type="button" id="btnEdit">编辑</button>
     <span class="sep"></span>
     <button type="button" id="btnRename">重命名</button>
@@ -197,6 +200,12 @@ const PAGE: string = `<!doctype html>
 
 <footer class="upload-zone">
   <div id="drop" class="drop">把文件拖到这里，或点击选择文件（可直接拖文件夹）</div>
+  <div id="queue" class="queue hidden"></div>
+  <div class="upbtns">
+    <button type="button" id="btnStage" class="primary" disabled>上传</button>
+    <button type="button" id="btnClearQueue" disabled>清空</button>
+    <button type="button" id="btnMerge2" disabled>合并到当前目录</button>
+  </div>
   <div id="uploadStatus" class="upload-status"></div>
 </footer>
 
@@ -421,23 +430,69 @@ function setStaged(tmpDir, names) {
     var d = document.createElement('div'); d.className = 'frow'; d.textContent = n; body.appendChild(d);
   });
 }
-function uploadFiles(files) {
+var pending = [];
+function relName(f) { return f.webkitRelativePath || f.name; }
+function countPending() { return pending.length; }
+function addPending(files) {
   if (!files || !files.length) return;
+  for (var i = 0; i < files.length; i++) {
+    var nm = relName(files[i]);
+    var dup = false;
+    for (var j = 0; j < pending.length; j++) { if (relName(pending[j]) === nm) { dup = true; break; } }
+    if (!dup) pending.push(files[i]);
+  }
+  renderQueue();
+}
+function renderQueue() {
+  var q = E('queue');
+  if (!pending.length) { q.className = 'queue hidden'; q.innerHTML = ''; }
+  else {
+    var names = [];
+    for (var i = 0; i < pending.length && i < 6; i++) names.push(esc(relName(pending[i])));
+    q.className = 'queue';
+    q.innerHTML = '待上传 ' + pending.length + ' 个：' + names.join('、') + (pending.length > 6 ? ' …' : '');
+  }
+  E('btnStage').disabled = pending.length === 0;
+  E('btnClearQueue').disabled = pending.length === 0;
+  E('btnMerge2').disabled = !staged;
+}
+function uploadPending() {
+  if (!pending.length) return;
   var fd = new FormData();
   var names = [];
-  for (var i = 0; i < files.length; i++) {
-    var rel = files[i].webkitRelativePath || files[i].name;
-    fd.append('files', files[i], rel);
-    names.push(rel);
+  for (var i = 0; i < pending.length; i++) {
+    fd.append('files', pending[i], relName(pending[i]));
+    names.push(relName(pending[i]));
   }
   E('uploadStatus').textContent = '上传中…';
   fetch('/api/upload', { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function (j) {
     if (!j.ok) { E('uploadStatus').textContent = ''; toast(j.reason || '上传失败', 'err'); return; }
     E('uploadStatus').textContent = '已暂存 ' + names.length + ' 个';
     E('fileInput').value = '';
+    pending = [];
     setStaged(j.tmpDir, names);
+    renderQueue();
     toast('已上传到暂存，点 merge 合并', 'ok');
   }).catch(function (e) { E('uploadStatus').textContent = ''; toast('上传失败: ' + e, 'err'); });
+}
+function newFileDialog() {
+  showModal('新建文件',
+    '<div class="field"><label>名称</label><input type="text" id="mName" value="未命名.txt"></div>',
+    [{ text: '取消', onClick: closeModal }, {
+      text: '创建', kind: 'primary', onClick: function () {
+        var name = E('mName').value.trim();
+        if (!name) { toast('名称不能为空', 'err'); return; }
+        var np = (path === '/' ? '/' : path) + name;
+        api('write', { path: np, content: '', version: '' }).then(function (j) {
+          closeModal();
+          if (!j.ok) { toast(j.reason || '创建失败', 'err'); return; }
+          toast('已创建 ' + name, 'ok');
+          reload();
+          openEdit(np);
+        });
+      }
+    }]);
+  var inp = E('mName'); inp.focus(); inp.select();
 }
 function doMerge(force) {
   if (!staged) return;
@@ -445,6 +500,7 @@ function doMerge(force) {
     if (j.ok) {
       setStaged(null, []);
       E('uploadStatus').textContent = '';
+      renderQueue();
       toast('合并完成', 'ok'); reload(); return;
     }
     if (j.__status === 409) {
@@ -460,16 +516,20 @@ function doMerge(force) {
 }
 
 E('btnRefresh').onclick = reload;
+E('btnNewFile').onclick = newFileDialog;
+E('btnStage').onclick = uploadPending;
+E('btnClearQueue').onclick = function () { pending = []; renderQueue(); };
+E('btnMerge2').onclick = function () { doMerge(false); };
 E('btnMkdir').onclick = mkdirDialog;
 E('btnEdit').onclick = function () { if (sel && sel.type === 'file') openEdit(abs(sel.name)); };
 E('btnRename').onclick = renameDialog;
 E('btnMove').onclick = moveDialog;
 E('btnDownload').onclick = function () { if (sel) download(sel.type === 'dir' ? abs(sel.name) + '/' : abs(sel.name)); };
 E('btnDelete').onclick = deleteDialog;
-E('btnClearStaged').onclick = function () { setStaged(null, []); E('uploadStatus').textContent = ''; };
+E('btnClearStaged').onclick = function () { setStaged(null, []); E('uploadStatus').textContent = ''; renderQueue(); };
 E('btnMergeStaged').onclick = function () { doMerge(false); };
 E('drop').onclick = function () { E('fileInput').click(); };
-E('fileInput').onchange = function () { uploadFiles(E('fileInput').files); };
+E('fileInput').onchange = function () { addPending(E('fileInput').files); E('fileInput').value = ''; };
 ['dragenter', 'dragover'].forEach(function (ev) {
   E('drop').addEventListener(ev, function (e) { e.preventDefault(); E('drop').className = 'drop over'; });
 });
@@ -477,7 +537,7 @@ E('fileInput').onchange = function () { uploadFiles(E('fileInput').files); };
   E('drop').addEventListener(ev, function (e) { e.preventDefault(); E('drop').className = 'drop'; });
 });
 E('drop').addEventListener('drop', function (e) {
-  if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files);
+  if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) addPending(e.dataTransfer.files);
 });
 renderPath(); reload();
 </script>
@@ -485,7 +545,11 @@ renderPath(); reload();
 </html>`;
 
 function enc(s: string): Uint8Array {
-  return new util.TextEncoder().encodeInto(s);
+  if (s.length === 0) {
+    return new Uint8Array(0);
+  }
+  const out = new util.TextEncoder().encodeInto(s);
+  return out === undefined ? new Uint8Array(0) : out;
 }
 
 function dec(u: Uint8Array): string {
