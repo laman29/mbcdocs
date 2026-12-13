@@ -1356,6 +1356,7 @@ export class TransferService {
         }
         this.mergeTree(tmpDir, destDir, force);
         this.rmTree(tmpDir);
+        this.status = '全部完成';
         this.sendJson(ctx, 200, this.respOk());
         this.finish(ctx);
         return;
@@ -1451,6 +1452,8 @@ export class TransferService {
       const tmpReal = this.safePath(tmpV);
       this.mkdirs(tmpReal);
       this.saveMultipart(body, boundary, tmpReal);
+      this.status = '全部完成';
+      this.doneCount = this.doneCount + 1;
       this.sendJson(ctx, 200, this.respTmp(tmpV));
     } catch (e) {
       this.sendJson(ctx, 500, this.respErr(String(e)));
@@ -1551,6 +1554,7 @@ export class TransferService {
         const base = real.substring(real.lastIndexOf('/') + 1);
         this.collectZip(real, base + '/', entries);
         const zip = this.buildZip(entries);
+        this.status = '全部完成';
         this.sendBytes(ctx, 200, 'application/zip',
           zip, 'Content-Disposition: attachment; filename="files.zip"\r\n');
         this.finish(ctx);
@@ -1563,6 +1567,7 @@ export class TransferService {
         return;
       }
       const data = this.readAll(real);
+      this.status = '全部完成';
       const name = real.substring(real.lastIndexOf('/') + 1);
       this.sendBytes(ctx, 200, 'application/octet-stream', data,
         `Content-Disposition: attachment; filename="${name}"\r\n`);
