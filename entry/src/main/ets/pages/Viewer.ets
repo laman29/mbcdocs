@@ -24,6 +24,8 @@ struct Viewer {
   @State truncated: boolean = false;
   @State editing: boolean = false;
   @State editText: string = '';
+  @State savedHint: boolean = false;
+  private checkpoint: string = '';
   private fullPath: string = '';
   private maxBytes: number = 1024;
   private contentScroller: Scroller = new Scroller();
@@ -87,25 +89,78 @@ struct Viewer {
     return this.kind === 'text' && isText(this.name) && this.fileSize <= EDIT_MAX;
   }
 
+  private dirty(): boolean {
+    return this.editText !== this.checkpoint;
+  }
+
+  private writeText(content: string): void {
+    const data = new util.TextEncoder().encodeInto(content);
+    const file = fs.openSync(this.fullPath,
+      fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+    try {
+      fs.writeSync(file.fd, data.buffer);
+    } finally {
+      fs.closeSync(file);
+    }
+    const st = fs.statSync(this.fullPath);
+    this.fileSize = st.size;
+    this.truncated = false;
+  }
+
+  private startEdit(): void {
+    this.editText = this.text;
+    this.checkpoint = this.text;
+    this.editing = true;
+    this.savedHint = false;
+  }
+
   private save(): void {
     try {
-      const data = new util.TextEncoder().encodeInto(this.editText);
-      const file = fs.openSync(this.fullPath,
-        fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
-      try {
-        fs.writeSync(file.fd, data.buffer);
-      } finally {
-        fs.closeSync(file);
-      }
-      const st = fs.statSync(this.fullPath);
-      this.fileSize = st.size;
-      this.truncated = false;
+      this.writeText(this.editText);
+      this.text = this.editText;
+      this.checkpoint = this.editText;
+      this.savedHint = true;
       AppLog.instance().add('EDIT', `saved ${this.name}, ${this.fileSize} bytes`);
-      this.editing = false;
-      popInfo('已保存', `${this.name} 已保存（${this.fileSize} 字节）`);
+      setTimeout(() => {
+        this.savedHint = false;
+      }, 1500);
     } catch (e) {
       popError(getContext(this), e);
     }
+  }
+
+  private revert(): void {
+    AlertDialog.show({
+      title: '回档',
+      message: '确定放弃当前修改，回到进入编辑时的内容吗？',
+      primaryButton: {
+        value: '取消',
+        action: () => {
+        }
+      },
+      secondaryButton: {
+        value: '确定',
+        fontColor: '#D32F2F',
+        action: () => {
+          try {
+            this.writeText(this.checkpoint);
+            this.text = this.checkpoint;
+            this.editText = this.checkpoint;
+            this.editing = false;
+            AppLog.instance().add('EDIT', `reverted ${this.name}`);
+          } catch (e) {
+            popError(getContext(this), e);
+          }
+        }
+      }
+    });
+  }
+
+  private quitEdit(): void {
+    if (this.dirty()) {
+      return;
+    }
+    this.editing = false;
   }
 
   build() {
@@ -118,6 +173,12 @@ struct Viewer {
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
+          if (this.savedHint) {
+            Text('已保存')
+              .fontSize(10)
+              .fontColor('#1E9E4A')
+              .margin({ right: 6 })
+          }
           if (this.canEdit() && !this.editing) {
             Button('编辑')
               .fontSize(13)
@@ -127,10 +188,7 @@ struct Viewer {
               .backgroundColor('#000000')
               .fontColor('#FFFFFF')
               .margin({ left: 6, right: 6 })
-              .onClick(() => {
-                this.editText = this.text;
-                this.editing = true;
-              })
+              .onClick(() => this.startEdit())
           }
           Button('返回')
             .fontSize(13)
@@ -139,8 +197,14 @@ struct Viewer {
             .borderRadius(8)
             .backgroundColor('#F2F2F2')
             .fontColor('#000000')
+            .enabled(!this.editing || !this.dirty())
+            .opacity(this.editing && this.dirty() ? 0.4 : 1)
             .onClick(() => {
-              router.back();
+              if (this.editing) {
+                this.quitEdit();
+              } else {
+                router.back();
+              }
             })
         }
         .width('100%')
@@ -159,22 +223,22 @@ struct Viewer {
               this.editText = v;
             })
           Row({ space: 10 }) {
-            Button('取消')
+            Button('回档')
               .fontSize(13)
               .height(34)
               .layoutWeight(1)
               .borderRadius(8)
               .backgroundColor('#F2F2F2')
-              .fontColor('#000000')
+              .fontColor('#D32F2F')
               .onClick(() => {
-                this.editing = false;
+                this.revert();
               })
             Button('保存')
               .fontSize(13)
               .height(34)
               .layoutWeight(1)
               .borderRadius(8)
-              .backgroundColor('#000000')
+              .backgroundColor(this.dirty() ? '#000000' : '#CCCCCC')
               .fontColor('#FFFFFF')
               .onClick(() => {
                 this.save();
@@ -193,9 +257,10 @@ struct Viewer {
             .width('100%')
             .scrollBar(BarState.Off)
             .focusable(true)
-        .focusOnTouch(true)
-        .defaultFocus(true)
-        .digitalCrownSensitivity(CrownSensitivity.MEDIUM)
+            .focusOnTouch(true)
+            .defaultFocus(true)
+            .id('viewerScroll')
+            .digitalCrownSensitivity(CrownSensitivity.MEDIUM)
           } else {
             Scroll(this.contentScroller) {
               Column() {
@@ -214,9 +279,10 @@ struct Viewer {
             .align(Alignment.TopStart)
             .scrollBar(BarState.Off)
             .focusable(true)
-        .focusOnTouch(true)
-        .defaultFocus(true)
-        .digitalCrownSensitivity(CrownSensitivity.MEDIUM)
+            .focusOnTouch(true)
+            .defaultFocus(true)
+            .id('viewerScroll')
+            .digitalCrownSensitivity(CrownSensitivity.MEDIUM)
           }
 
           if (this.truncated && this.kind !== 'image') {
