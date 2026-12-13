@@ -199,7 +199,8 @@ const PAGE: string = `<!doctype html>
 </main>
 
 <footer class="upload-zone">
-  <div id="drop" class="drop">把文件拖到这里，或点击选择文件（可直接拖文件夹）</div>
+  <div class="upbtns"><button type="button" id="pickFiles" class="primary">上传文件</button><button type="button" id="pickDir">上传文件夹</button></div>
+  <div id="drop" class="drop">或把文件拖到这里</div>
   <div id="queue" class="queue hidden"></div>
   <div class="upbtns">
     <button type="button" id="btnStage" class="primary" disabled>上传</button>
@@ -210,6 +211,7 @@ const PAGE: string = `<!doctype html>
 </footer>
 
 <input type="file" id="fileInput" multiple class="hidden">
+<input type="file" id="dirInput" multiple webkitdirectory directory class="hidden">
 <div id="toasts"></div>
 <div id="modalRoot"></div>
 
@@ -531,6 +533,9 @@ E('btnDelete').onclick = deleteDialog;
 E('btnClearStaged').onclick = function () { setStaged(null, []); E('uploadStatus').textContent = ''; renderQueue(); };
 E('btnMergeStaged').onclick = function () { doMerge(false); };
 E('drop').onclick = function () { E('fileInput').click(); };
+E('pickFiles').onclick = function () { E('fileInput').click(); };
+E('pickDir').onclick = function () { E('dirInput').click(); };
+E('dirInput').onchange = function () { addPending(E('dirInput').files); E('dirInput').value = ''; };
 E('fileInput').onchange = function () { addPending(E('fileInput').files); E('fileInput').value = ''; };
 ['dragenter', 'dragover'].forEach(function (ev) {
   E('drop').addEventListener(ev, function (e) { e.preventDefault(); E('drop').className = 'drop over'; });
