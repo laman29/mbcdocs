@@ -1,0 +1,10 @@
+{
+  "app": {
+    "bundleName": "top.lymphocyte.mbcdocs",
+    "vendor": "lymphocyte",
+    "versionCode": 26121201,
+    "versionName": "0.261212",
+    "icon": "$media:layered_image",
+    "label": "$string:app_name"
+  }
+}

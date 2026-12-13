@@ -1,0 +1,42 @@
+# 依赖与模块
+node_modules/
+**/node_modules/
+oh_modules/
+**/oh_modules/
+
+# 本地与 IDE 配置
+local.properties
+**/local.properties
+.idea/
+**/.idea/**
+
+# 构建缓存与产物
+build/
+**/build/
+.hvigor/
+**/.hvigor/**
+.cxx/
+**/.cxx/**
+
+# 测试、预览与日志
+.test
+**/.test/**
+.preview
+**/.preview/**
+*.log
+logs/
+
+# 系统与编辑器垃圾文件
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+
+# 签名与本地私有配置（不要把证书/密码/个人路径提交上去）
+build-profile.json5
+build-profile.*.bak.json5
+signature/
+*.p12
+*.cer
+*.csr
+*.p7b

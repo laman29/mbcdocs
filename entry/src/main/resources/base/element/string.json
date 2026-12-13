@@ -1,0 +1,28 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "mbcdocs：手表文件传输与查看"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "mbcdocs 主界面"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "mbcdocs"
+    },
+    {
+      "name": "reason_internet",
+      "value": "用于局域网内手机与手表连接传输文档"
+    },
+    {
+      "name": "reason_wifi",
+      "value": "用于获取局域网 IP，供手机连接传输文件"
+    },
+    {
+      "name": "reason_network",
+      "value": "用于判断当前网络状态，提示连接 Wi-Fi"
+    }
+  ]
+}
