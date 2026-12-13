@@ -1107,7 +1107,9 @@ export class TransferService {
       const rate = done / dt;
       eta = rate > 0 ? Math.ceil(remain / rate) : 0;
     }
-    this.status = `剩余${remainMiB}MiB，还需${eta}秒`;
+    const tail = eta > 0 ? '\u8fd8\u9700' + eta + '\u79d2' : '\u4f20\u8f93\u4e2d';
+    this.status = '\u5269\u4f59' + remainMiB + 'MiB\uff0c' + tail;
+
   }
 
   private async dispatch(ctx: ConnCtx): Promise<void> {
@@ -1124,6 +1126,11 @@ export class TransferService {
         }
         if (route === '/api/download') {
           await this.handleDownload(ctx, query);
+          return;
+        }
+        if (route === '/api/status') {
+          this.sendJson(ctx, 200, this.respStatus());
+          this.finish(ctx);
           return;
         }
         if (route === '/favicon.ico') {
@@ -1193,6 +1200,14 @@ export class TransferService {
 
   private sendJson(ctx: ConnCtx, code: number, obj: object): void {
     this.sendBytes(ctx, code, 'application/json; charset=utf-8', enc(JSON.stringify(obj)));
+  }
+
+  private respStatus(): Resp {
+    const r = new Resp();
+    r.ok = true;
+    r.reason = this.status;
+    r.version = String(this.uploadedCount);
+    return r;
   }
 
   private respOk(): Resp {
