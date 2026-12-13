@@ -842,6 +842,12 @@ class MultipartSink {
     }
   }
 }
+class ZipMeta {
+  name: string = '';
+  real: string = '';
+  size: number = 0;
+}
+
 class ZipEntry {
   name: string = '';
   data: Uint8Array = new Uint8Array(0);
@@ -1117,7 +1123,7 @@ export class TransferService {
           return;
         }
         if (route === '/api/download') {
-          this.handleDownload(ctx, query);
+          await this.handleDownload(ctx, query);
           return;
         }
         if (route === '/favicon.ico') {
@@ -1733,7 +1739,43 @@ export class TransferService {
     return headerText.substring(from, to).trim();
   }
 
-  private handleDownload(ctx: ConnCtx, query: string): void {
+  private sendHead(ctx: ConnCtx, code: number, mime: string, contentLength: number, extra: string): void {
+    let h = `HTTP/1.1 ${code} OK\r\nContent-Type: ${mime}\r\nConnection: close\r\nAccess-Control-Allow-Origin: *\r\n`;
+    if (contentLength >= 0) {
+      h += `Content-Length: ${contentLength}\r\n`;
+    }
+    h += extra;
+    h += '\r\n';
+    ctx.conn.send({ data: ascii(h).buffer }).catch(() => {
+    });
+  }
+
+  private async sendChunk(ctx: ConnCtx, data: Uint8Array): Promise<void> {
+    const buf = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+    await ctx.conn.send({ data: buf });
+  }
+
+  private async streamFile(ctx: ConnCtx, real: string, size: number): Promise<void> {
+    const file = fs.openSync(real, fs.OpenMode.READ_ONLY);
+    try {
+      const chunkSize = 262144;
+      let off = 0;
+      while (off < size) {
+        const len = Math.min(chunkSize, size - off);
+        const ab = new ArrayBuffer(len);
+        const n = fs.readSync(file.fd, ab, { offset: off, length: len });
+        if (n <= 0) {
+          break;
+        }
+        await this.sendChunk(ctx, new Uint8Array(ab, 0, n));
+        off += n;
+      }
+    } finally {
+      fs.closeSync(file);
+    }
+  }
+
+  private async handleDownload(ctx: ConnCtx, query: string): Promise<void> {
     try {
       let pathV = '';
       const pairs = query.split('&');
@@ -1751,25 +1793,15 @@ export class TransferService {
       const isDir = this.isDirPath(pathV);
       const real = this.safePath(pathV);
       if (isDir) {
-        const entries: ZipEntry[] = [];
-        const base = real.substring(real.lastIndexOf('/') + 1);
-        this.collectZip(real, base + '/', entries);
-        const zip = this.buildZip(entries);
-        this.sendBytes(ctx, 200, 'application/zip',
-          zip, 'Content-Disposition: attachment; filename="files.zip"\r\n');
+        await this.zipDir(ctx, real);
         this.finish(ctx);
         return;
       }
       const st = fs.statSync(real);
-      if (st.size > 64 * 1024 * 1024) {
-        this.sendText(ctx, 413, 'file too large');
-        this.finish(ctx);
-        return;
-      }
-      const data = this.readAll(real);
       const name = real.substring(real.lastIndexOf('/') + 1);
-      this.sendBytes(ctx, 200, 'application/octet-stream', data,
+      this.sendHead(ctx, 200, 'application/octet-stream', st.size,
         `Content-Disposition: attachment; filename="${name}"\r\n`);
+      await this.streamFile(ctx, real, st.size);
       this.finish(ctx);
     } catch (e) {
       try {
@@ -1780,6 +1812,133 @@ export class TransferService {
     }
   }
 
+  private collectZipMeta(dir: string, prefix: string, out: ZipMeta[]): void {
+    let names: string[];
+    try {
+      names = fs.listFileSync(dir);
+    } catch (e) {
+      return;
+    }
+    for (const n of names) {
+      if (n.startsWith('.')) {
+        continue;
+      }
+      const p = dir + '/' + n;
+      const st = fs.statSync(p);
+      if (st.isDirectory()) {
+        this.collectZipMeta(p, prefix + n + '/', out);
+      } else {
+        out.push({ name: prefix + n, real: p, size: st.size });
+      }
+    }
+  }
+
+  private static crcUpdate(c: number, data: Uint8Array): number {
+    let v = c;
+    for (const b of data) {
+      v = CRC_TABLE[(v ^ b) & 0xFF] ^ (v >>> 8);
+    }
+    return v >>> 0;
+  }
+
+  private async zipDir(ctx: ConnCtx, real: string): Promise<void> {
+    const entries: ZipMeta[] = [];
+    const base = real.substring(real.lastIndexOf('/') + 1);
+    this.collectZipMeta(real, base + '/', entries);
+    this.sendHead(ctx, 200, 'application/zip', -1, '');
+    const central: Uint8Array[] = [];
+    let offset = 0;
+    for (const e of entries) {
+      const nameBytes = enc(e.name);
+      const local = new Uint8Array(30 + nameBytes.length);
+      const lv = new DataView(local.buffer);
+      lv.setUint32(0, 0x04034b50, true);
+      lv.setUint16(4, 20, true);
+      lv.setUint16(6, 0x0808, true);
+      lv.setUint16(8, 0, true);
+      lv.setUint16(10, 0, true);
+      lv.setUint16(12, 0, true);
+      lv.setUint32(14, 0, true);
+      lv.setUint32(18, 0, true);
+      lv.setUint32(22, 0, true);
+      lv.setUint16(26, nameBytes.length, true);
+      lv.setUint16(28, 0, true);
+      local.set(nameBytes, 30);
+      const localOffset = offset;
+      await this.sendChunk(ctx, local);
+      offset += local.length;
+
+      let crc = 0xFFFFFFFF;
+      const file = fs.openSync(e.real, fs.OpenMode.READ_ONLY);
+      try {
+        const chunkSize = 262144;
+        let off = 0;
+        while (off < e.size) {
+          const len = Math.min(chunkSize, e.size - off);
+          const ab = new ArrayBuffer(len);
+          const n = fs.readSync(file.fd, ab, { offset: off, length: len });
+          if (n <= 0) {
+            break;
+          }
+          const u8 = new Uint8Array(ab, 0, n);
+          crc = TransferService.crcUpdate(crc, u8);
+          await this.sendChunk(ctx, u8);
+          off += n;
+        }
+      } finally {
+        fs.closeSync(file);
+      }
+      const crcVal = (crc ^ 0xFFFFFFFF) >>> 0;
+      const desc = new Uint8Array(16);
+      const dv = new DataView(desc.buffer);
+      dv.setUint32(0, 0x08074b50, true);
+      dv.setUint32(4, crcVal, true);
+      dv.setUint32(8, e.size, true);
+      dv.setUint32(12, e.size, true);
+      await this.sendChunk(ctx, desc);
+      offset += e.size + 16;
+
+      const cen = new Uint8Array(46 + nameBytes.length);
+      const cv = new DataView(cen.buffer);
+      cv.setUint32(0, 0x02014b50, true);
+      cv.setUint16(4, 20, true);
+      cv.setUint16(6, 20, true);
+      cv.setUint16(8, 0x0808, true);
+      cv.setUint16(10, 0, true);
+      cv.setUint16(12, 0, true);
+      cv.setUint16(14, 0, true);
+      cv.setUint32(16, crcVal, true);
+      cv.setUint32(20, e.size, true);
+      cv.setUint32(24, e.size, true);
+      cv.setUint16(28, nameBytes.length, true);
+      cv.setUint16(30, 0, true);
+      cv.setUint16(32, 0, true);
+      cv.setUint16(34, 0, true);
+      cv.setUint16(36, 0, true);
+      cv.setUint32(38, 0, true);
+      cv.setUint32(42, localOffset, true);
+      cen.set(nameBytes, 46);
+      central.push(cen);
+    }
+    let centralSize = 0;
+    for (const c of central) {
+      centralSize += c.length;
+    }
+    for (const c of central) {
+      await this.sendChunk(ctx, c);
+    }
+    const eocd = new Uint8Array(22);
+    const ev = new DataView(eocd.buffer);
+    ev.setUint32(0, 0x06054b50, true);
+    ev.setUint16(4, 0, true);
+    ev.setUint16(6, 0, true);
+    ev.setUint16(8, entries.length, true);
+    ev.setUint16(10, entries.length, true);
+    ev.setUint32(12, centralSize, true);
+    ev.setUint32(16, offset, true);
+    ev.setUint16(20, 0, true);
+    await this.sendChunk(ctx, eocd);
+  }
   private collectZip(dir: string, prefix: string, out: ZipEntry[]): void {
     let names: string[];
     try {
