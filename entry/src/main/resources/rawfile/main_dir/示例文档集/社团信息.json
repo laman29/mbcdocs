@@ -1,0 +1,17 @@
+﻿{
+  "name": "International Friends Club",
+  "intro": "social club for people from different countries",
+  "num_members": 50,
+  "events": ["social get-togethers", "sports events", "language evenings"],
+  "language_evenings": {
+    "Monday": "Spanish",
+    "Tuesday": "Italian",
+    "Wednesday": "German",
+    "Friday": "French",
+  },
+  "restaurant_meal": {
+    "Thursday": "restaurant meal for anyone who wants to come"
+  },
+  "bonus": "first month free if joining now",
+  "requirements": ["name", "address"]
+}

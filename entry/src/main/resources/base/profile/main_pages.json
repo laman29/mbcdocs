@@ -6,6 +6,7 @@
     "pages/Mbc",
     "pages/Log",
     "pages/Changelog",
-    "pages/Faq"
+    "pages/Faq",
+    "pages/Privacy"
   ]
 }

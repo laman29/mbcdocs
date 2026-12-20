@@ -13,9 +13,10 @@
  * limitations under the License.
  */
 
-import { AbilityConstant, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
+import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
+import { initLanguage, initPrefs, isPrivacyAgreed, onSystemLanguageChange } from '../common/Prefs';
 
 const DOMAIN = 0x0000;
 
@@ -26,7 +27,23 @@ export default class EntryAbility extends UIAbility {
     } catch (err) {
       hilog.error(DOMAIN, 'testTag', 'Failed to set colorMode. Cause: %{public}s', JSON.stringify(err));
     }
+    try {
+      initPrefs(this.context);
+      initLanguage();
+    } catch (err) {
+      hilog.error(DOMAIN, 'testTag', 'Failed to init language. Cause: %{public}s', JSON.stringify(err));
+    }
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onCreate');
+  }
+
+  onConfigurationUpdate(newConfig: Configuration): void {
+    try {
+      if (newConfig.language !== undefined && newConfig.language !== '') {
+        onSystemLanguageChange(newConfig.language);
+      }
+    } catch (err) {
+      hilog.error(DOMAIN, 'testTag', 'Failed to update language. Cause: %{public}s', JSON.stringify(err));
+    }
   }
 
   onDestroy(): void {
@@ -37,7 +54,8 @@ export default class EntryAbility extends UIAbility {
     // Main window is created, set main page for this ability
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onWindowStageCreate');
 
-    windowStage.loadContent('pages/Index', (err) => {
+    const startPage: string = isPrivacyAgreed() ? 'pages/Index' : 'pages/Privacy';
+    windowStage.loadContent(startPage, (err) => {
       if (err.code) {
         hilog.error(DOMAIN, 'testTag', 'Failed to load the content. Cause: %{public}s', JSON.stringify(err));
         return;

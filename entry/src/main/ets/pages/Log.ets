@@ -1,10 +1,10 @@
-import { router } from '@kit.ArkUI';
 import { AppLog } from '../common/AppLog';
-
+import { tr } from '../common/I18n';
 
 @Entry
 @Component
 struct LogPage {
+  @StorageLink('mbcdocsLang') lang: string = 'zh';
   @State lines: string[] = [];
   private timer: number = -1;
   private scroller: Scroller = new Scroller();
@@ -15,17 +15,27 @@ struct LogPage {
       this.reload();
     }, 1000);
     setTimeout(() => {
-      try {
-        this.getUIContext().getFocusController().requestFocus('logList');
-      } catch (err) {
-      }
-    }, 500);
+      this.focusList();
+    }, 400);
   }
 
   aboutToDisappear(): void {
     if (this.timer >= 0) {
       clearInterval(this.timer);
       this.timer = -1;
+    }
+  }
+
+  onPageShow(): void {
+    setTimeout(() => {
+      this.focusList();
+    }, 300);
+  }
+
+  private focusList(): void {
+    try {
+      this.getUIContext().getFocusController().requestFocus('logList');
+    } catch (err) {
     }
   }
 
@@ -39,77 +49,79 @@ struct LogPage {
   }
 
   build() {
-    Column() {
-      Column() {
+    List({ scroller: this.scroller, initialIndex: 0 }) {
+      ListItem() {
         Row() {
-          Text('日志')
-            .fontSize(15)
-            .fontColor('#000000')
-            .layoutWeight(1)
-          Button('清空')
-            .fontSize(13)
-            .height(34)
-            .focusable(false)
-            .padding({ left: 14, right: 14 })
-            .borderRadius(8)
-            .backgroundColor('#F2F2F2')
-            .fontColor('#000000')
-            .margin({ right: 6 })
-            .onClick(() => {
-              AppLog.instance().clear();
-              this.reload();
-            })
-          Button('返回')
-            .fontSize(13)
-            .height(34)
-            .focusable(false)
-            .padding({ left: 14, right: 14 })
-            .borderRadius(8)
-            .backgroundColor('#F2F2F2')
-            .fontColor('#000000')
-            .onClick(() => {
-              router.back();
-            })
+          Row() {
+            Text(tr(this.lang, 'log_title'))
+              .fontSize(15)
+              .fontColor('#000000')
+              .layoutWeight(1)
+            Button(tr(this.lang, 'clear'))
+              .fontSize(13)
+              .height(34)
+              .focusable(false)
+              .padding({ left: 14, right: 14 })
+              .borderRadius(8)
+              .backgroundColor('#F2F2F2')
+              .fontColor('#000000')
+              .onClick(() => {
+                AppLog.instance().clear();
+                this.reload();
+              })
+          }
+          .width('70%')
+          .alignItems(VerticalAlign.Center)
         }
         .width('100%')
-        .margin({ bottom: 6 })
-
-        if (this.lines.length === 0) {
-          Text('暂无日志')
-            .fontSize(12)
-            .fontColor('#999999')
-            .layoutWeight(1)
-        } else {
-          List({ scroller: this.scroller }) {
-            ForEach(this.lines, (l: string) => {
-              ListItem() {
-                Text(l)
-                  .fontSize(10)
-                  .fontColor('#000000')
-                  .width('100%')
-                  .textAlign(TextAlign.Start)
-                  .lineHeight(14)
-              }
-            })
-          }
-          .layoutWeight(1)
-          .width('100%')
-          .id('logList')
-          .scrollBar(BarState.Off)
-          .focusable(true)
-        .focusOnTouch(true)
-          .defaultFocus(true)
-          .digitalCrownSensitivity(CrownSensitivity.MEDIUM)
-        }
+        .justifyContent(FlexAlign.Center)
+        .padding({ top: 33, bottom: 6 })
+        .focusable(false)
       }
-      .width('70%')
-      .height('100%')
-      .padding({ top: 33, bottom: 33 })
+      .focusable(false)
+      ForEach(this.lines, (l: string) => {
+        ListItem() {
+          Row() {
+            Text(l)
+              .fontSize(10)
+              .fontColor('#000000')
+              .width('70%')
+              .textAlign(TextAlign.Start)
+              .lineHeight(14)
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .focusable(false)
+        }
+        .focusable(false)
+      })
+      if (this.lines.length === 0) {
+        ListItem() {
+          Row() {
+            Text(tr(this.lang, 'no_logs'))
+              .fontSize(12)
+              .fontColor('#999999')
+              .width('70%')
+              .textAlign(TextAlign.Center)
+          }
+          .width('100%')
+          .justifyContent(FlexAlign.Center)
+          .focusable(false)
+        }
+        .focusable(false)
+      }
     }
     .width('100%')
     .height('100%')
+    .id('logList')
+    .scrollBar(BarState.Off)
+    .clip(false)
+    .cachedCount(40)
+    .contentEndOffset(33)
+    .focusable(true)
+    .focusOnTouch(true)
+    .defaultFocus(true)
+    .digitalCrownSensitivity(CrownSensitivity.MEDIUM)
     .backgroundColor('#FFFFFF')
-    .justifyContent(FlexAlign.Center)
-    .alignItems(HorizontalAlign.Center)
   }
 }

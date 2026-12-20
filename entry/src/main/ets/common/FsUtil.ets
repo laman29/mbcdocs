@@ -1,5 +1,7 @@
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
+import { resourceManager } from '@kit.LocalizationKit';
+import { tr } from './I18n';
 
 export interface FileEntry {
   name: string;
@@ -16,8 +18,17 @@ function writeText(path: string, text: string): void {
   }
 }
 
-export function seedDemo(root: string): void {
-  const marker = root + '/.demo2';
+function writeBytes(path: string, data: Uint8Array): void {
+  const file = fs.openSync(path, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+  try {
+    fs.writeSync(file.fd, data.buffer);
+  } finally {
+    fs.closeSync(file);
+  }
+}
+
+export function seedDemo(root: string, rm: resourceManager.ResourceManager): void {
+  const marker = root + '/.demo3';
   let seeded = false;
   try {
     seeded = fs.accessSync(marker);
@@ -30,18 +41,40 @@ export function seedDemo(root: string): void {
   deleteDir(root, '笔记');
   deleteDir(root, '数据');
   deleteDir(root, '其他');
+  const oldFiles: string[] = ['笔记.md', '读书笔记.txt', '训练计划.json'];
+  for (const f of oldFiles) {
+    try {
+      fs.unlinkSync(root + '/' + f);
+    } catch (e) {
+    }
+  }
   try {
     fs.unlinkSync(root + '/.seeded');
   } catch (e) {
   }
   try {
-    writeText(root + '/笔记.md',
-      '# 今日笔记\n\n- 早上 7:00 起床，跑了 3 公里\n- 复习了记忆B细胞的知识点\n- 晚上把周末计划写下来\n\n## 待办\n\n1. 整理照片\n2. 回复邮件\n3. 买牛奶\n');
-    writeText(root + '/读书笔记.txt',
-      '《免疫学概论》第 3 章\n\nB 细胞受两个信号的刺激后分裂、分化：大部分分化为浆细胞，小部分分化为记忆B细胞。\n记忆细胞可以在抗原消失后存活几年甚至几十年。\n');
-    writeText(root + '/训练计划.json',
-      '{\n  "week": 50,\n  "plan": ["周一 慢跑 3km", "周三 力量训练", "周六 长距离 8km"],\n  "note": "记得拉伸"\n}\n');
-    writeText(marker, 'demo2');
+    fs.unlinkSync(root + '/.demo2');
+  } catch (e) {
+  }
+  try {
+    fs.mkdirSync(root + '/示例文档集');
+  } catch (e) {
+  }
+  const files: string[] = [
+    '欢迎使用.txt',
+    '示例文档集/今日.md',
+    '示例文档集/社团信息.json',
+    '示例文档集/读书笔记.txt'
+  ];
+  try {
+    for (const rel of files) {
+      try {
+        const data = rm.getRawFileContentSync('main_dir/' + rel);
+        writeBytes(root + '/' + rel, data);
+      } catch (e) {
+      }
+    }
+    writeText(marker, 'demo3');
   } catch (e) {
   }
 }
@@ -71,11 +104,12 @@ export function joinPath(root: string, segments: string[]): string {
   return p;
 }
 
-export function relPath(segments: string[]): string {
+export function relPath(segments: string[], lang: string = 'zh'): string {
+  const root = tr(lang, 'home_root');
   if (segments.length === 0) {
-    return '主文件夹/';
+    return root;
   }
-  return '主文件夹/' + segments.join('/') + '/';
+  return root + segments.join('/') + '/';
 }
 
 export function isImage(name: string): boolean {

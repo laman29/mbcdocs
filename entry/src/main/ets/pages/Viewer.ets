@@ -4,6 +4,7 @@ import { util } from '@kit.ArkTS';
 import { decodeUtf8, hexDump, isImage, isText, readHead } from '../common/FsUtil';
 import { AppLog } from '../common/AppLog';
 import { popError, popInfo } from '../common/Errors';
+import { tr, tr1 } from '../common/I18n';
 
 interface ViewerParams {
   path: string;
@@ -16,6 +17,7 @@ const EDIT_MAX: number = 1024 * 1024;
 @Entry
 @Component
 struct Viewer {
+  @StorageLink('mbcdocsLang') lang: string = 'zh';
   @State name: string = '';
   @State fileSize: number = 0;
   @State kind: string = 'hex';
@@ -37,7 +39,7 @@ struct Viewer {
     try {
       const p = router.getParams() as ViewerParams;
       if (p === undefined || p === null) {
-        this.text = '没有参数';
+        this.text = tr(this.lang, 'no_params');
         return;
       }
       this.fullPath = p.path;
@@ -53,6 +55,10 @@ struct Viewer {
     } catch (e) {
       popError(getContext(this), e);
     }
+  }
+
+  onPageShow(): void {
+    this.refocusViewer();
   }
 
   onBackPress(): boolean {
@@ -95,7 +101,7 @@ struct Viewer {
     } catch (e) {
       popError(getContext(this), e);
       this.kind = 'text';
-      this.text = '读取失败';
+      this.text = tr(this.lang, 'read_failed');
     }
   }
 
@@ -150,15 +156,15 @@ struct Viewer {
 
   private revert(): void {
     AlertDialog.show({
-      title: '回档',
-      message: '确定放弃当前修改，回到进入编辑时的内容吗？',
+      title: tr(this.lang, 'revert'),
+      message: tr(this.lang, 'revert_confirm'),
       primaryButton: {
-        value: '取消',
+        value: tr(this.lang, 'cancel'),
         action: () => {
         }
       },
       secondaryButton: {
-        value: '确定',
+        value: tr(this.lang, 'confirm'),
         fontColor: '#D32F2F',
         action: () => {
           try {
@@ -168,6 +174,7 @@ struct Viewer {
             this.savedText = this.checkpoint;
             this.dirtyFlag = false;
             this.editing = false;
+            this.refocusViewer();
             AppLog.instance().add('EDIT', `reverted ${this.name}`);
           } catch (e) {
             popError(getContext(this), e);
@@ -182,7 +189,18 @@ struct Viewer {
       return;
     }
     this.editing = false;
+    this.refocusViewer();
   }
+
+  private refocusViewer(): void {
+    setTimeout(() => {
+      try {
+        this.getUIContext().getFocusController().requestFocus('viewerScroll');
+      } catch (err) {
+      }
+    }, 260);
+  }
+
 
   build() {
     Column() {
@@ -195,13 +213,13 @@ struct Viewer {
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .layoutWeight(1)
           if (this.savedHint) {
-            Text('已保存')
+            Text(tr(this.lang, 'saved'))
               .fontSize(10)
               .fontColor('#1E9E4A')
               .margin({ right: 6 })
           }
           if (this.canEdit() && !this.editing) {
-            Button('编辑')
+            Button(tr(this.lang, 'edit'))
               .fontSize(13)
               .height(34)
               .padding({ left: 12, right: 12 })
@@ -211,7 +229,7 @@ struct Viewer {
               .margin({ left: 6, right: 6 })
               .onClick(() => this.startEdit())
           }
-          Button('返回')
+          Button(tr(this.lang, 'back'))
             .fontSize(13)
             .height(34)
             .padding({ left: 14, right: 14 })
@@ -248,7 +266,7 @@ struct Viewer {
               this.dirtyFlag = (v !== this.savedText);
             })
           Row({ space: 10 }) {
-            Button('回档')
+            Button(tr(this.lang, 'revert'))
               .fontSize(13)
               .height(34)
               .layoutWeight(1)
@@ -258,7 +276,7 @@ struct Viewer {
               .onClick(() => {
                 this.revert();
               })
-            Button('保存')
+            Button(tr(this.lang, 'save'))
               .fontSize(13)
               .height(34)
               .layoutWeight(1)
@@ -298,6 +316,7 @@ struct Viewer {
               }
               .width('100%')
               .alignItems(HorizontalAlign.Start)
+              .padding({ bottom: 33 })
             }
             .layoutWeight(1)
             .width('100%')
@@ -311,7 +330,7 @@ struct Viewer {
           }
 
           if (this.truncated && this.kind !== 'image') {
-            Text(`仅显示前 ${this.maxBytes} 字节`)
+            Text(tr1(this.lang, 'truncated_hint', `${this.maxBytes}`))
               .fontSize(9)
               .fontColor('#999999')
               .width('100%')
@@ -322,7 +341,7 @@ struct Viewer {
       }
       .width('70%')
       .height('100%')
-      .padding({ top: 33, bottom: 33 })
+      .padding({ top: 33 })
     }
     .width('100%')
     .height('100%')

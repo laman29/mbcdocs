@@ -1,0 +1,28 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "mbcdocs: watch file transfer and viewer"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "mbcdocs main screen"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "mbcdocs 记忆文档"
+    },
+    {
+      "name": "reason_internet",
+      "value": "Used to connect devices on the LAN to transfer documents"
+    },
+    {
+      "name": "reason_wifi",
+      "value": "Used to get the LAN IP address so other devices can connect"
+    },
+    {
+      "name": "reason_network",
+      "value": "Used to check network status and prompt to connect to Wi-Fi"
+    }
+  ]
+}

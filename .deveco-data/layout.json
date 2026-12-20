@@ -1,0 +1,140 @@
+﻿[
+  {
+    "bounds": [
+      0,
+      0,
+      466,
+      466
+    ],
+    "children": [
+      {
+        "id": "fileList",
+        "type": "ArcList",
+        "bounds": [
+          0,
+          66,
+          466,
+          400
+        ],
+        "scrollable": true,
+        "children": [
+          {
+            "type": "Text",
+            "text": "Home/",
+            "bounds": [
+              0,
+              11,
+              466,
+              41
+            ],
+            "children": []
+          },
+          {
+            "type": "Row",
+            "bounds": [
+              80,
+              70,
+              385,
+              165
+            ],
+            "clickable": true,
+            "children": [
+              {
+                "type": "Text",
+                "text": "+",
+                "bounds": [
+                  169,
+                  100,
+                  186,
+                  135
+                ],
+                "children": []
+              },
+              {
+                "type": "Text",
+                "text": "New file",
+                "bounds": [
+                  201,
+                  103,
+                  295,
+                  133
+                ],
+                "children": []
+              }
+            ]
+          },
+          {
+            "type": "Column",
+            "bounds": [
+              51,
+              172,
+              414,
+              284
+            ],
+            "clickable": true,
+            "longClickable": true,
+            "children": [
+              {
+                "type": "Text",
+                "text": "newfile1797146450998.txt",
+                "bounds": [
+                  75,
+                  198,
+                  390,
+                  234
+                ],
+                "children": []
+              },
+              {
+                "type": "Text",
+                "text": "0B",
+                "bounds": [
+                  75,
+                  234,
+                  390,
+                  258
+                ],
+                "children": []
+              }
+            ]
+          },
+          {
+            "type": "Column",
+            "bounds": [
+              80,
+              293,
+              385,
+              388
+            ],
+            "clickable": true,
+            "longClickable": true,
+            "children": [
+              {
+                "type": "Text",
+                "text": "未命名(1).txt",
+                "bounds": [
+                  100,
+                  315,
+                  365,
+                  345
+                ],
+                "children": []
+              },
+              {
+                "type": "Text",
+                "text": "0B",
+                "bounds": [
+                  100,
+                  345,
+                  365,
+                  366
+                ],
+                "children": []
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

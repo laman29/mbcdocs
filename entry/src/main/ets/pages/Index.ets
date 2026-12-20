@@ -6,18 +6,20 @@ import { FileEntry, humanSize, joinPath, listDirs, listFiles, relPath, seedDemo 
 import { TransferService } from '../common/TransferService';
 import { AppLog } from '../common/AppLog';
 import { popError, popInfo } from '../common/Errors';
+import { tr, tr1, tr2 } from '../common/I18n';
 
 @Entry
 @Component
 struct Index {
   private svc: TransferService = TransferService.instance();
+  @StorageLink('mbcdocsLang') lang: string = 'zh';
   @State root: string = '';
   @State segs: string[] = [];
   @State files: FileEntry[] = [];
   @State dirs: string[] = [];
   @State idx: number = 1;
   @State tRunning: boolean = false;
-  @State tStatus: string = '未启动';
+  @State tStatus: string = '';
   @State tAddr: string = '';
   @State wlanOk: boolean = true;
   @State renameVisible: boolean = false;
@@ -29,20 +31,104 @@ struct Index {
   @State confirmTitle: string = '';
   @State confirmMsg: string = '';
   @State confirmDanger: boolean = false;
+  @State createVisible: boolean = false;
+  @State createKind: string = 'file';
+  @State createName: string = '';
   private confirmAction: () => void = () => {
   };
   private lastDone: number = -1;
   private pollTimer: number = -1;
+  private started: boolean = false;
+  private touchStartIdx: number = -1;
+  private touchStartX: number = 0;
+  private touchStartY: number = 0;
+  private touchLastX: number = 0;
+  private touchLastY: number = 0;
   private minusScroller: Scroller = new Scroller();
   private fileScroller: Scroller = new Scroller();
   private plusScroller: Scroller = new Scroller();
+  private dirCenter: number = 1;
+  private fileCenter: number = 1;
+  private dirCenterStack: number[] = [];
+  private fileCenterStack: number[] = [];
+
   aboutToAppear(): void {
     try {
       const ctx = getContext(this) as common.UIAbilityContext;
       this.root = ctx.filesDir;
       this.svc.setRoot(this.root);
       this.svc.refreshIp();
-      seedDemo(this.root);
+      this.tStatus = tr(this.lang, 'status_idle');
+      this.startApp();
+    } catch (e) {
+      popError(getContext(this), e);
+    }
+  }
+
+  aboutToDisappear(): void {
+    this.stopPoll();
+  }
+
+  onPageShow(): void {
+    if (this.started) {
+      this.refresh();
+    }
+    if (this.started && this.pollTimer < 0) {
+      this.pollTimer = setInterval(() => {
+        this.poll();
+      }, 500);
+    }
+    setTimeout(() => {
+      this.focusPage(this.idx);
+    }, 300);
+  }
+
+  onPageHide(): void {
+    this.stopPoll();
+  }
+
+  onBackPress(): boolean {
+    if (this.menuVisible) {
+      this.menuVisible = false;
+      return true;
+    }
+    if (this.renameVisible) {
+      this.renameVisible = false;
+      return true;
+    }
+    if (this.confirmVisible) {
+      this.confirmVisible = false;
+      return true;
+    }
+    if (this.createVisible) {
+      this.createVisible = false;
+      return true;
+    }
+    if (this.idx > 0) {
+      this.idx = this.idx - 1;
+      setTimeout(() => {
+        this.focusPage(this.idx);
+      }, 260);
+      return true;
+    }
+    return false;
+  }
+
+  private stopPoll(): void {
+    if (this.pollTimer >= 0) {
+      clearInterval(this.pollTimer);
+      this.pollTimer = -1;
+    }
+  }
+
+  private startApp(): void {
+    if (this.started) {
+      return;
+    }
+    this.started = true;
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      seedDemo(this.root, ctx.resourceManager);
       this.refresh();
       this.poll();
       this.pollTimer = setInterval(() => {
@@ -57,18 +143,70 @@ struct Index {
     }
   }
 
-  onPageShow(): void {
-    if (this.pollTimer < 0) {
-      this.pollTimer = setInterval(() => {
-        this.poll();
-      }, 500);
+  private exitApp(): void {
+    try {
+      const ctx = getContext(this) as common.UIAbilityContext;
+      ctx.terminateSelf().catch((e: Object) => {
+      });
+    } catch (e) {
     }
   }
 
-  onPageHide(): void {
-    if (this.pollTimer >= 0) {
-      clearInterval(this.pollTimer);
-      this.pollTimer = -1;
+  private refocusPage(): void {
+    setTimeout(() => {
+      this.focusPage(this.idx);
+    }, 260);
+  }
+
+  private modalOpen(): boolean {
+    return this.menuVisible || this.renameVisible || this.confirmVisible || this.createVisible;
+  }
+
+  private onRootTouch(event: TouchEvent): void {
+    try {
+      if (event.type === TouchType.Down) {
+        if (this.modalOpen()) {
+          this.touchStartIdx = -1;
+          return;
+        }
+        if (event.touches.length > 0) {
+          const t = event.touches[0];
+          this.touchStartIdx = this.idx;
+          this.touchStartX = t.windowX;
+          this.touchStartY = t.windowY;
+          this.touchLastX = t.windowX;
+          this.touchLastY = t.windowY;
+        }
+        return;
+      }
+      if (event.type === TouchType.Move) {
+        if (event.touches.length > 0) {
+          this.touchLastX = event.touches[0].windowX;
+          this.touchLastY = event.touches[0].windowY;
+        }
+        return;
+      }
+      if (event.type === TouchType.Up) {
+        if (event.changedTouches.length > 0) {
+          this.touchLastX = event.changedTouches[0].windowX;
+          this.touchLastY = event.changedTouches[0].windowY;
+        }
+        if (!this.modalOpen() && this.touchStartIdx === 0) {
+          const dx = this.touchLastX - this.touchStartX;
+          const dy = this.touchLastY - this.touchStartY;
+          if (dx > 60 && Math.abs(dx) > Math.abs(dy)) {
+            this.touchStartIdx = -1;
+            this.exitApp();
+            return;
+          }
+        }
+        this.touchStartIdx = -1;
+        return;
+      }
+      if (event.type === TouchType.Cancel) {
+        this.touchStartIdx = -1;
+      }
+    } catch (err) {
     }
   }
 
@@ -105,7 +243,7 @@ struct Index {
     try {
       this.wlanOk = this.svc.wlanIp() !== '' || this.svc.running;
       this.tRunning = this.svc.running;
-      this.tStatus = this.svc.status;
+      this.tStatus = this.svc.running ? this.svc.status : tr(this.lang, 'status_idle');
       this.tAddr = this.svc.running
         ? `${this.svc.ip}:${this.svc.port}`
         : (this.svc.ip === '' ? '--' : `${this.svc.ip}:--`);
@@ -119,23 +257,41 @@ struct Index {
 
   private compactPath(): string {
     if (this.segs.length <= 2) {
-      return relPath(this.segs);
+      return relPath(this.segs, this.lang);
     }
     return '.../' + this.segs.slice(this.segs.length - 2).join('/') + '/';
   }
 
+  private resetListCenter(dirIndex: number, fileIndex: number): void {
+    this.dirCenter = dirIndex;
+    this.fileCenter = fileIndex;
+    setTimeout(() => {
+      try {
+        this.minusScroller.scrollToIndex(dirIndex, false);
+        this.fileScroller.scrollToIndex(fileIndex, false);
+      } catch (err) {
+      }
+    }, 100);
+  }
+
   private enterDir(name: string): void {
+    this.dirCenterStack.push(this.dirCenter);
+    this.fileCenterStack.push(this.fileCenter);
     this.segs = this.segs.concat([name]);
     this.refresh();
     this.idx = 0;
+    this.resetListCenter(1, 1);
   }
 
   private goUp(): void {
     if (this.segs.length === 0) {
       return;
     }
+    const dirTarget = this.dirCenterStack.pop() ?? 1;
+    const fileTarget = this.fileCenterStack.pop() ?? 1;
     this.segs = this.segs.slice(0, this.segs.length - 1);
     this.refresh();
+    this.resetListCenter(dirTarget, fileTarget);
   }
 
   private openFile(f: FileEntry): void {
@@ -163,6 +319,68 @@ struct Index {
     this.renameVisible = true;
   }
 
+  private beginCreate(kind: string): void {
+    this.createKind = kind;
+    this.createName = kind === 'dir'
+      ? tr(this.lang, 'default_new_folder')
+      : tr(this.lang, 'default_new_file');
+    this.createVisible = true;
+  }
+
+  private closeCreate(): void {
+    this.createVisible = false;
+    this.refocusPage();
+  }
+
+  private writeEmptyFile(target: string, name: string): void {
+    try {
+      const file = fs.openSync(target, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
+      fs.closeSync(file);
+      AppLog.instance().add('FS', `created file ${name}`);
+      this.refresh();
+      this.refocusPage();
+    } catch (e) {
+      popError(getContext(this), e);
+    }
+  }
+
+  private doCreate(): void {
+    const name = this.createName.trim();
+    if (name.length === 0 || name.indexOf('/') >= 0) {
+      popInfo(tr(this.lang, 'create'), tr(this.lang, 'name_invalid'));
+      return;
+    }
+    const target = this.curDir() + '/' + name;
+    let exists = false;
+    try {
+      exists = fs.accessSync(target);
+    } catch (e) {
+      exists = false;
+    }
+    if (this.createKind === 'dir') {
+      if (exists) {
+        popInfo(tr(this.lang, 'new_folder'), tr(this.lang, 'folder_exists'));
+        return;
+      }
+      try {
+        fs.mkdirSync(target);
+        AppLog.instance().add('FS', `created folder ${name}`);
+        this.refresh();
+        this.refocusPage();
+      } catch (e) {
+        popError(getContext(this), e);
+      }
+      return;
+    }
+    if (exists) {
+      this.showConfirm(tr(this.lang, 'file_exists'), tr1(this.lang, 'file_exists_overwrite_empty', name), true, () => {
+        this.writeEmptyFile(target, name);
+      });
+      return;
+    }
+    this.writeEmptyFile(target, name);
+  }
+
   private doDelete(name: string): void {
     try {
       fs.unlinkSync(this.curDir() + '/' + name);
@@ -179,7 +397,7 @@ struct Index {
       return;
     }
     if (newName.length === 0 || newName.indexOf('/') >= 0) {
-      popInfo('重命名', '文件名不能为空，且不能包含 /');
+      popInfo(tr(this.lang, 'rename'), tr(this.lang, 'rename_invalid'));
       return;
     }
     let exists = false;
@@ -198,7 +416,7 @@ struct Index {
       }
       return;
     }
-    this.showConfirm('文件已存在', `${newName} 已存在，是否覆盖？`, true, () => {
+    this.showConfirm(tr(this.lang, 'file_exists'), tr1(this.lang, 'overwrite_confirm', newName), true, () => {
       try {
         fs.unlinkSync(target);
         fs.renameSync(this.curDir() + '/' + this.renameOld, target);
@@ -216,7 +434,7 @@ struct Index {
       }
       this.svc.start().then((ok: boolean) => {
         if (!ok) {
-          popInfo('启动传输', '端口 55555-55559 都被占用，传输未启动。');
+          popInfo(tr(this.lang, 'start_transfer'), tr(this.lang, 'ports_busy'));
           this.svc.stop();
         }
       }).catch((e: Object) => {
@@ -241,7 +459,7 @@ struct Index {
                 .maxLines(1)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
                 .textAlign(TextAlign.Center)
-              Text(`${this.dirs.length} 个子文件夹 · ${this.files.length} 个子文件`)
+              Text(tr2(this.lang, 'dir_summary', `${this.dirs.length}`, `${this.files.length}`))
                 .fontSize(10)
                 .fontColor('#777777')
                 .width('100%')
@@ -256,6 +474,26 @@ struct Index {
           }
           .height(52)
           .autoScale(false)
+          ArcListItem() {
+            Row() {
+              Text('+')
+                .fontSize(16)
+                .fontColor('#000000')
+                .margin({ right: 8 })
+              Text(tr(this.lang, 'new_folder'))
+                .fontSize(14)
+                .fontColor('#000000')
+            }
+            .width('72%')
+            .height(52)
+            .justifyContent(FlexAlign.Center)
+            .alignItems(VerticalAlign.Center)
+            .borderRadius(10)
+            .border({ width: 1, color: '#000000' })
+            .margin({ bottom: 4 })
+            .onClick(() => this.beginCreate('dir'))
+          }
+          .autoScale(true)
           if (this.segs.length > 0) {
             ArcListItem() {
               Column() {
@@ -263,7 +501,7 @@ struct Index {
                   .fontSize(14)
                   .fontColor('#000000')
                   .width('100%')
-                Text('上一级')
+                Text(tr(this.lang, 'parent_dir'))
                   .fontSize(10)
                   .fontColor('#777777')
                   .width('100%')
@@ -289,7 +527,7 @@ struct Index {
                   .width('100%')
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
-                Text('文件夹')
+                Text(tr(this.lang, 'folder'))
                   .fontSize(10)
                   .fontColor('#777777')
                   .width('100%')
@@ -309,7 +547,7 @@ struct Index {
           })
           if (this.dirs.length === 0 && this.segs.length === 0) {
             ArcListItem() {
-              Text('暂无子文件夹')
+              Text(tr(this.lang, 'no_subdirs'))
                 .fontSize(12)
                 .fontColor('#999999')
                 .width('72%')
@@ -318,32 +556,45 @@ struct Index {
             }
             .autoScale(true)
           }
+          ArcListItem() {
+            Text(tr(this.lang, 'dir_list_footer'))
+              .fontSize(10)
+              .fontColor('#999999')
+              .width('72%')
+              .textAlign(TextAlign.Center)
+              .padding({ top: 8, bottom: 8 })
+          }
+          .autoScale(true)
         }
         .layoutWeight(1)
         .width('100%')
         .scrollBar(BarState.Off)
         .clip(false)
+        .cachedCount(40)
         .focusable(true)
         .focusOnTouch(true)
         .id('minusList')
+        .onScrollIndex((start: number, end: number, center: number) => {
+          this.dirCenter = center;
+        })
         .digitalCrownSensitivity(CrownSensitivity.MEDIUM)
       }
       .width('100%')
       .height('100%')
-      .padding({ top: 33 })
     }
     .width('100%')
     .height('100%')
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
   }
+
   @Builder
   PageZero() {
     Column() {
       Column() {
-        ArcList({ scroller: this.fileScroller, initialIndex: 2 }) {
+        ArcList({ scroller: this.fileScroller, initialIndex: 1 }) {
           ArcListItem() {
-            Text(relPath(this.segs))
+            Text(relPath(this.segs, this.lang))
               .fontSize(13)
               .fontColor('#000000')
               .width('100%')
@@ -351,6 +602,26 @@ struct Index {
           }
           .height(44)
           .autoScale(false)
+          ArcListItem() {
+            Row() {
+              Text('+')
+                .fontSize(16)
+                .fontColor('#000000')
+                .margin({ right: 8 })
+              Text(tr(this.lang, 'new_file'))
+                .fontSize(14)
+                .fontColor('#000000')
+            }
+            .width('72%')
+            .height(52)
+            .justifyContent(FlexAlign.Center)
+            .alignItems(VerticalAlign.Center)
+            .borderRadius(10)
+            .border({ width: 1, color: '#000000' })
+            .margin({ bottom: 4 })
+            .onClick(() => this.beginCreate('file'))
+          }
+          .autoScale(true)
           ForEach(this.files, (f: FileEntry) => {
             ArcListItem() {
               Column() {
@@ -383,7 +654,7 @@ struct Index {
           })
           if (this.files.length === 0) {
             ArcListItem() {
-              Text('当前文件夹没有文件')
+              Text(tr(this.lang, 'no_files'))
                 .fontSize(12)
                 .fontColor('#999999')
                 .width('72%')
@@ -392,20 +663,31 @@ struct Index {
             }
             .autoScale(true)
           }
+          ArcListItem() {
+            Text(tr(this.lang, 'file_list_footer'))
+              .fontSize(10)
+              .fontColor('#999999')
+              .width('72%')
+              .textAlign(TextAlign.Center)
+              .padding({ top: 8, bottom: 8 })
+          }
+          .autoScale(true)
         }
         .layoutWeight(1)
         .width('100%')
         .scrollBar(BarState.Off)
         .clip(false)
+        .cachedCount(40)
         .focusable(true)
         .focusOnTouch(true)
         .id('fileList')
+        .onScrollIndex((start: number, end: number, center: number) => {
+          this.fileCenter = center;
+        })
         .digitalCrownSensitivity(CrownSensitivity.MEDIUM)
-
       }
       .width('100%')
       .height('100%')
-      .padding({ top: 33 })
     }
     .width('100%')
     .height('100%')
@@ -418,7 +700,7 @@ struct Index {
     Column() {
       Scroll(this.plusScroller) {
         Column({ space: 6 }) {
-          Button(this.wlanOk ? '启动传输' : '请先连接wifi')
+          Button(this.wlanOk ? tr(this.lang, 'start_transfer') : tr(this.lang, 'connect_wifi'))
             .fontSize(13)
             .height(34)
             .width('100%')
@@ -437,7 +719,7 @@ struct Index {
             .fontColor('#555555')
             .width('100%')
             .textAlign(TextAlign.Center)
-          Button('停止传输')
+          Button(tr(this.lang, 'stop_transfer'))
             .fontSize(13)
             .height(34)
             .width('100%')
@@ -446,14 +728,14 @@ struct Index {
             .fontColor('#FFFFFF')
             .enabled(this.tRunning)
             .onClick(() => {
-              this.showConfirm('停止传输', '确认停止吗？', true, () => {
+              this.showConfirm(tr(this.lang, 'stop_transfer'), tr(this.lang, 'stop_confirm_msg'), true, () => {
                 this.svc.stop().then(() => {
                 }).catch((e: Object) => {
                   popError(getContext(this), e);
                 });
               });
             })
-          Button('关于')
+          Button(tr(this.lang, 'about'))
             .fontSize(13)
             .height(34)
             .width('100%')
@@ -470,7 +752,6 @@ struct Index {
       }
       .width('70%')
       .height('100%')
-      .padding({ top: 33, bottom: 33 })
       .scrollBar(BarState.Off)
       .id('plusScroll')
       .focusable(true)
@@ -482,6 +763,7 @@ struct Index {
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
   }
+
   @Builder
   MenuCard() {
     Column() {
@@ -492,7 +774,7 @@ struct Index {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
         .textAlign(TextAlign.Center)
-      Button('重命名')
+      Button(tr(this.lang, 'rename'))
         .fontSize(14)
         .height(36)
         .width('100%')
@@ -504,7 +786,7 @@ struct Index {
           this.menuVisible = false;
           this.beginRename(this.menuName);
         })
-      Button('删除')
+      Button(tr(this.lang, 'delete'))
         .fontSize(14)
         .height(36)
         .width('100%')
@@ -515,11 +797,11 @@ struct Index {
         .onClick(() => {
           this.menuVisible = false;
           const n = this.menuName;
-          this.showConfirm('删除文件', `确定删除 ${n} 吗？删除后不可恢复。`, true, () => {
+          this.showConfirm(tr(this.lang, 'delete_file'), tr1(this.lang, 'delete_confirm_msg', n), true, () => {
             this.doDelete(n);
           });
         })
-      Button('取消')
+      Button(tr(this.lang, 'cancel'))
         .fontSize(14)
         .height(36)
         .width('100%')
@@ -529,6 +811,7 @@ struct Index {
         .margin({ top: 8 })
         .onClick(() => {
           this.menuVisible = false;
+          this.refocusPage();
         })
     }
     .width('66%')
@@ -541,11 +824,13 @@ struct Index {
   @Builder
   RenameCard() {
     Column() {
-      Text('重命名')
+      Text(tr(this.lang, 'rename'))
         .fontSize(14)
         .fontColor('#000000')
       TextInput({ text: this.renameName })
         .fontSize(14)
+        .fontColor('#000000')
+        .placeholderColor('#999999')
         .height(40)
         .margin({ top: 8 })
         .backgroundColor('#F2F2F2')
@@ -554,7 +839,7 @@ struct Index {
           this.renameName = v;
         })
       Row({ space: 10 }) {
-        Button('取消')
+        Button(tr(this.lang, 'cancel'))
           .fontSize(14)
           .height(40)
           .layoutWeight(1)
@@ -563,8 +848,9 @@ struct Index {
           .fontColor('#000000')
           .onClick(() => {
             this.renameVisible = false;
+            this.refocusPage();
           })
-        Button('确定')
+        Button(tr(this.lang, 'confirm'))
           .fontSize(14)
           .height(40)
           .layoutWeight(1)
@@ -574,6 +860,57 @@ struct Index {
           .onClick(() => {
             this.renameVisible = false;
             this.doRename(this.renameName.trim());
+            this.refocusPage();
+          })
+      }
+      .width('100%')
+      .margin({ top: 10 })
+    }
+    .width('72%')
+    .padding(14)
+    .borderRadius(14)
+    .backgroundColor('#FFFFFF')
+    .border({ width: 1, color: '#000000' })
+  }
+
+  @Builder
+  CreateCard() {
+    Column() {
+      Text(this.createKind === 'dir' ? tr(this.lang, 'new_folder') : tr(this.lang, 'new_file'))
+        .fontSize(14)
+        .fontColor('#000000')
+      TextInput({ text: this.createName })
+        .fontSize(14)
+        .fontColor('#000000')
+        .placeholderColor('#999999')
+        .height(40)
+        .margin({ top: 8 })
+        .backgroundColor('#F2F2F2')
+        .borderRadius(8)
+        .onChange((v: string) => {
+          this.createName = v;
+        })
+      Row({ space: 10 }) {
+        Button(tr(this.lang, 'cancel'))
+          .fontSize(14)
+          .height(40)
+          .layoutWeight(1)
+          .borderRadius(10)
+          .backgroundColor('#F2F2F2')
+          .fontColor('#000000')
+          .onClick(() => {
+            this.closeCreate();
+          })
+        Button(tr(this.lang, 'create'))
+          .fontSize(14)
+          .height(40)
+          .layoutWeight(1)
+          .borderRadius(10)
+          .backgroundColor('#000000')
+          .fontColor('#FFFFFF')
+          .onClick(() => {
+            this.createVisible = false;
+            this.doCreate();
           })
       }
       .width('100%')
@@ -599,7 +936,7 @@ struct Index {
         .textAlign(TextAlign.Center)
         .margin({ top: 8 })
       Row({ space: 10 }) {
-        Button('取消')
+        Button(tr(this.lang, 'cancel'))
           .fontSize(14)
           .height(40)
           .layoutWeight(1)
@@ -608,8 +945,9 @@ struct Index {
           .fontColor('#000000')
           .onClick(() => {
             this.confirmVisible = false;
+            this.refocusPage();
           })
-        Button('确定')
+        Button(tr(this.lang, 'confirm'))
           .fontSize(14)
           .height(40)
           .layoutWeight(1)
@@ -619,6 +957,7 @@ struct Index {
           .onClick(() => {
             this.confirmVisible = false;
             this.confirmAction();
+            this.refocusPage();
           })
       }
       .width('100%')
@@ -681,9 +1020,24 @@ struct Index {
         .justifyContent(FlexAlign.Center)
         .alignItems(HorizontalAlign.Center)
       }
+
+      if (this.createVisible) {
+        Column() {
+          this.CreateCard()
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#66000000')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+      }
+
     }
     .width('100%')
     .height('100%')
     .backgroundColor('#FFFFFF')
+    .onTouch((event: TouchEvent) => {
+      this.onRootTouch(event);
+    })
   }
 }

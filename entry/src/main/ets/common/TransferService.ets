@@ -3,6 +3,7 @@ import { wifiManager } from '@kit.ConnectivityKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { AppLog } from './AppLog';
+import { getCurrentLang, tr, tr1, tr2 } from './I18n';
 
 const PAGE: string = `<!doctype html>
 <html lang="zh-CN">
@@ -863,7 +864,7 @@ export class TransferService {
   running: boolean = false;
   ip: string = '';
   port: number = 0;
-  status: string = '未启动';
+  status: string = tr(getCurrentLang(), 'status_idle');
   doneCount: number = 0;
 
   private server: socket.TCPSocketServer | null = null;
@@ -929,7 +930,7 @@ export class TransferService {
         this.server = srv;
         this.port = p;
         this.running = true;
-        this.status = '暂无任务';
+        this.status = tr(getCurrentLang(), 'status_none');
         AppLog.instance().add('XFER', `start http://${ip}:${p}/`);
         return true;
       } catch (e) {
@@ -946,7 +947,7 @@ export class TransferService {
     AppLog.instance().add('XFER', `stop (was port ${this.port})`);
     this.running = false;
     this.port = 0;
-    this.status = '未启动';
+    this.status = tr(getCurrentLang(), 'status_idle');
     for (const ctx of this.conns) {
       try {
         await ctx.conn.close();
@@ -1071,7 +1072,7 @@ export class TransferService {
         const n = ctx.sink.finish();
         this.uploadedCount = this.uploadedCount + n;
         this.doneCount = this.doneCount + 1;
-        this.status = '成功上传' + this.uploadedCount + '个文件';
+        this.status = tr1(getCurrentLang(), 'status_uploaded', `${this.uploadedCount}`);
         this.sendJson(ctx, 200, this.respTmp(ctx.tmpV));
       } catch (e) {
         this.sendJson(ctx, 500, this.respErr(String(e)));
@@ -1107,8 +1108,9 @@ export class TransferService {
       const rate = done / dt;
       eta = rate > 0 ? Math.ceil(remain / rate) : 0;
     }
-    const tail = eta > 0 ? '\u8fd8\u9700' + eta + '\u79d2' : '\u4f20\u8f93\u4e2d';
-    this.status = '\u5269\u4f59' + remainMiB + 'MiB\uff0c' + tail;
+    const lang = getCurrentLang();
+    const tail = eta > 0 ? tr1(lang, 'status_eta', `${eta}`) : tr(lang, 'status_transferring');
+    this.status = tr2(lang, 'status_remaining', remainMiB, tail);
 
   }
 
@@ -1672,7 +1674,7 @@ export class TransferService {
       const n = this.saveMultipart(body, boundary, tmpReal);
       this.uploadedCount = this.uploadedCount + n;
       this.doneCount = this.doneCount + 1;
-      this.status = '成功上传' + this.uploadedCount + '个文件';
+      this.status = tr1(getCurrentLang(), 'status_uploaded', `${this.uploadedCount}`);
       this.sendJson(ctx, 200, this.respTmp(tmpV));
     } catch (e) {
       this.sendJson(ctx, 500, this.respErr(String(e)));
