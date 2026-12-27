@@ -1,7 +1,7 @@
 import { socket } from '@kit.NetworkKit';
 import { wifiManager } from '@kit.ConnectivityKit';
 import { fileIo as fs } from '@kit.CoreFileKit';
-import { util } from '@kit.ArkTS';
+import { taskpool, util } from '@kit.ArkTS';
 import { AppLog } from './AppLog';
 import { getCurrentLang, tr, tr1, tr2 } from './I18n';
 
@@ -192,12 +192,7 @@ const PAGE: string = `<!doctype html>
     <div id="viewport" class="viewport"><div id="rows"></div></div>
     <div id="empty" class="empty hidden">空文件夹</div>
   </section>
-  <aside id="staged" class="staged hidden">
-    <div class="staged-head"><span>待合并</span><button type="button" id="btnClearStaged" class="icon-btn" title="clear">×</button></div>
-    <div id="stagedBody" class="staged-body"></div>
-    <div class="staged-foot"><button type="button" id="btnMergeStaged" class="primary">merge</button></div>
-  </aside>
-</main>
+  </main>
 
 <footer class="upload-zone">
   <div class="upbtns"><button type="button" id="pickFiles" class="primary">上传文件</button><button type="button" id="pickDir">上传文件夹</button></div>
@@ -206,7 +201,6 @@ const PAGE: string = `<!doctype html>
   <div class="upbtns">
     <button type="button" id="btnStage" class="primary" disabled>上传</button>
     <button type="button" id="btnClearQueue" disabled>清空</button>
-    <button type="button" id="btnMerge2" disabled>合并到当前目录</button>
   </div>
   <div id="uploadStatus" class="upload-status"></div>
 </footer>
@@ -220,8 +214,6 @@ const PAGE: string = `<!doctype html>
 var path = '/';
 var list = [];
 var sel = null;
-var staged = null;
-var stagedNames = [];
 
 function E(id) { return document.getElementById(id); }
 function toast(msg, kind) {
@@ -430,17 +422,6 @@ function saveEdit(p, ver, force) {
   });
 }
 
-function setStaged(tmpDir, names) {
-  staged = tmpDir; stagedNames = names || [];
-  var box = E('staged');
-  if (!staged) { box.className = 'staged hidden'; renderList(); return; }
-  box.className = 'staged';
-  var body = E('stagedBody');
-  body.innerHTML = '<div class="muted" style="margin-bottom:0.4em">共 ' + stagedNames.length + ' 个文件，合并到 ' + esc(path) + '</div>';
-  stagedNames.slice(0, 200).forEach(function (n) {
-    var d = document.createElement('div'); d.className = 'frow'; d.textContent = n; body.appendChild(d);
-  });
-}
 var pending = [];
 function relName(f) { return f.webkitRelativePath || f.name; }
 function countPending() { return pending.length; }
@@ -465,28 +446,43 @@ function renderQueue() {
   }
   E('btnStage').disabled = pending.length === 0;
   E('btnClearQueue').disabled = pending.length === 0;
-  E('btnMerge2').disabled = !staged;
 }
 function uploadPending() {
   if (!pending.length) return;
-  var fd = new FormData();
-  var names = [];
-  for (var i = 0; i < pending.length; i++) {
-    fd.append('files', pending[i], relName(pending[i]));
-    names.push(relName(pending[i]));
+  var items = pending.slice();
+  var dest = path;
+  var done = 0;
+  E('uploadStatus').textContent = 'Uploading...';
+  function next() {
+    if (done >= items.length) {
+      E('uploadStatus').textContent = 'Upload complete';
+      E('fileInput').value = '';
+      pending = [];
+      renderQueue();
+      reload();
+      toast('Upload complete', 'ok');
+      return;
+    }
+    var f = items[done];
+    fetch('/api/uploadraw?path=' + encodeURIComponent(dest) + '&name=' + encodeURIComponent(relName(f)), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: f
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.ok) {
+        E('uploadStatus').textContent = '';
+        toast(j.reason || 'Upload failed', 'err');
+        return;
+      }
+      done++;
+      next();
+    }).catch(function (e) {
+      E('uploadStatus').textContent = '';
+      toast('Upload failed: ' + e, 'err');
+    });
   }
-  E('uploadStatus').textContent = '上传中…';
-  fetch('/api/upload', { method: 'POST', body: fd }).then(function (r) { return r.json(); }).then(function (j) {
-    if (!j.ok) { E('uploadStatus').textContent = ''; toast(j.reason || '上传失败', 'err'); return; }
-    E('uploadStatus').textContent = '已暂存 ' + names.length + ' 个';
-    E('fileInput').value = '';
-    pending = [];
-    setStaged(j.tmpDir, names);
-    renderQueue();
-    toast('已上传到暂存，点 merge 合并', 'ok');
-  }).catch(function (e) { E('uploadStatus').textContent = ''; toast('上传失败: ' + e, 'err'); });
-}
-function existsName(name) {
+  next();
+}function existsName(name) {
   for (var i = 0; i < list.length; i++) { if (list[i].name === name) return true; }
   return false;
 }
@@ -524,40 +520,17 @@ function newFileDialog() {
       }
     }]);
   E('mName').value = sug;
-}function doMerge(force) {
-  if (!staged) return;
-  api('merge', { tmpDir: staged, destDir: path, force: force }).then(function (j) {
-    if (j.ok) {
-      setStaged(null, []);
-      E('uploadStatus').textContent = '';
-      renderQueue();
-      toast('合并完成', 'ok'); reload(); return;
-    }
-    if (j.__status === 409) {
-      var rows = (j.conflicts || []).map(function (n) {
-        return '<tr><td>' + esc(n) + '</td></tr>';
-      }).join('');
-      showModal('文件冲突', '<div class="tablewrap"><table class="conflict-table"><thead><tr><th>已存在的文件</th></tr></thead><tbody>' + rows + '</tbody></table></div>',
-        [{ text: '取消', onClick: closeModal }, { text: '覆盖', kind: 'danger', onClick: function () { closeModal(); doMerge(true); } }]);
-      return;
-    }
-    toast(j.reason || '合并失败', 'err');
-  });
 }
-
 E('btnRefresh').onclick = reload;
 E('btnNewFile').onclick = newFileDialog;
 E('btnStage').onclick = uploadPending;
 E('btnClearQueue').onclick = function () { pending = []; renderQueue(); };
-E('btnMerge2').onclick = function () { doMerge(false); };
 E('btnMkdir').onclick = mkdirDialog;
 E('btnEdit').onclick = function () { if (sel && sel.type === 'file') openEdit(abs(sel.name)); };
 E('btnRename').onclick = renameDialog;
 E('btnMove').onclick = moveDialog;
 E('btnDownload').onclick = function () { if (sel) download(sel.type === 'dir' ? abs(sel.name) + '/' : abs(sel.name)); };
 E('btnDelete').onclick = deleteDialog;
-E('btnClearStaged').onclick = function () { setStaged(null, []); E('uploadStatus').textContent = ''; renderQueue(); };
-E('btnMergeStaged').onclick = function () { doMerge(false); };
 E('drop').onclick = function () { E('fileInput').click(); };
 E('pickFiles').onclick = function () { E('fileInput').click(); };
 E('pickDir').onclick = function () { E('dirInput').click(); };
@@ -680,6 +653,7 @@ class ConnCtx {
   sink: MultipartSink | null = null;
   tmpV: string = '';
   tmpReal: string = '';
+  uploadDestV: string = '/';
   method: string = '';
   url: string = '';
   boundary: string = '';
@@ -712,6 +686,21 @@ class Resp {
   version?: string;
   tmpDir?: string;
 }
+@Concurrent
+function writeChunkTask(fd: number, data: ArrayBuffer): void {
+  fs.writeSync(fd, data);
+}
+
+class WriteItem {
+  fd: number = -1;
+  data: ArrayBuffer = new ArrayBuffer(0);
+
+  constructor(fd: number, data: ArrayBuffer) {
+    this.fd = fd;
+    this.data = data;
+  }
+}
+
 class MultipartSink {
   private delim: Uint8Array;
   private buf: Uint8Array = new Uint8Array(0);
@@ -719,26 +708,75 @@ class MultipartSink {
   private fd: number = -1;
   private inBody: boolean = false;
   private count: number = 0;
+  private parts: Uint8Array[] = [];
+  private partsLen: number = 0;
+  private queue: WriteItem[] = [];
+  private writing: boolean = false;
+  private closingFds: number[] = [];
+  private writeErr: string = '';
+  private rawMode: boolean = false;
+  private rawName: string = '';
 
-  constructor(tmpReal: string, boundary: string) {
+  constructor(tmpReal: string, boundary: string, rawName: string = '') {
     this.tmpReal = tmpReal;
     this.delim = ascii('\r\n--' + boundary);
+    this.rawName = rawName;
+    this.rawMode = rawName !== '';
   }
 
   feed(data: Uint8Array): void {
-    if (data.length > 0) {
-      const merged = new Uint8Array(this.buf.length + data.length);
-      merged.set(this.buf, 0);
-      merged.set(data, this.buf.length);
-      this.buf = merged;
+    if (this.rawMode) {
+      if (this.fd < 0) {
+        this.startFile(this.rawName);
+      }
+      this.writeSlice(data);
+      return;
     }
-    this.pump();
+    const step = 65536;
+    let off = 0;
+    while (off < data.length) {
+      const end = Math.min(off + step, data.length);
+      const part = data.subarray(off, end);
+      const merged = new Uint8Array(this.buf.length + part.length);
+      merged.set(this.buf, 0);
+      merged.set(part, this.buf.length);
+      this.buf = merged;
+      this.pump();
+      off = end;
+    }
+    if (data.length === 0) {
+      this.pump();
+    }
   }
 
-  finish(): number {
-    this.pump();
+  finish(): Promise<number> {
+    if (!this.rawMode) {
+      this.pump();
+    }
     this.closeFile();
-    return this.count;
+    return new Promise<number>((resolve, reject) => {
+      const check = (): void => {
+        if (this.writeErr !== '') {
+          reject(new Error(this.writeErr));
+          return;
+        }
+        if (!this.writing && this.queue.length === 0) {
+          try {
+            this.flushOut();
+          } catch (e) {
+            reject(e);
+            return;
+          }
+          if (!this.writing && this.queue.length === 0) {
+            this.closeDoneFds();
+            resolve(this.count);
+            return;
+          }
+        }
+        setTimeout(check, 10);
+      };
+      check();
+    });
   }
 
   private pump(): void {
@@ -801,26 +839,22 @@ class MultipartSink {
   private startFile(name: string): void {
     const rel = name.split('\\').join('/');
     const parts = rel.split('/');
-    const safe: string[] = [];
+    let base = '';
     for (const part of parts) {
       if (part === '' || part === '.' || part === '..') {
         continue;
       }
-      safe.push(part);
+      base = part;
     }
-    if (safe.length === 0) {
+    if (base === '') {
       this.fd = -1;
       return;
     }
-    let dir = this.tmpReal;
-    for (let i = 0; i < safe.length - 1; i++) {
-      dir = dir + '/' + safe[i];
-      try {
-        fs.mkdirSync(dir);
-      } catch (e) {
-      }
+    try {
+      fs.mkdirSync(this.tmpReal);
+    } catch (e) {
     }
-    const target = dir + '/' + safe[safe.length - 1];
+    const target = this.tmpReal + '/' + base;
     this.fd = fs.openSync(target, fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC).fd;
     this.count = this.count + 1;
   }
@@ -829,18 +863,71 @@ class MultipartSink {
     if (this.fd < 0 || data.length === 0) {
       return;
     }
-    const buf = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
-    fs.writeSync(this.fd, buf);
+    const copy = new Uint8Array(data.length);
+    copy.set(data, 0);
+    this.parts.push(copy);
+    this.partsLen += copy.length;
+    if (this.partsLen >= 1048576) {
+      this.flushOut();
+    }
+  }
+
+  private flushOut(): void {
+    if (this.fd < 0 || this.partsLen === 0) {
+      return;
+    }
+    const ab = new ArrayBuffer(this.partsLen);
+    const all = new Uint8Array(ab);
+    let off = 0;
+    for (const part of this.parts) {
+      all.set(part, off);
+      off += part.length;
+    }
+    this.parts = [];
+    this.partsLen = 0;
+    this.queue.push(new WriteItem(this.fd, ab));
+    this.pumpWrite();
+  }
+
+  private pumpWrite(): void {
+    if (this.writing) {
+      return;
+    }
+    if (this.queue.length === 0) {
+      this.closeDoneFds();
+      return;
+    }
+    const item = this.queue.shift() as WriteItem;
+    this.writing = true;
+    taskpool.execute(writeChunkTask, item.fd, item.data).then(() => {
+      this.writing = false;
+      this.pumpWrite();
+    }).catch((e: Object) => {
+      this.writing = false;
+      this.writeErr = String(e);
+      this.pumpWrite();
+    });
+  }
+
+  private closeDoneFds(): void {
+    for (const fd of this.closingFds) {
+      try {
+        fs.closeSync(fd);
+      } catch (e) {
+      }
+    }
+    this.closingFds = [];
   }
 
   private closeFile(): void {
-    if (this.fd >= 0) {
-      try {
-        fs.closeSync(this.fd);
-      } catch (e) {
-      }
-      this.fd = -1;
+    if (this.fd < 0) {
+      return;
     }
+    this.flushOut();
+    const fd = this.fd;
+    this.fd = -1;
+    this.closingFds.push(fd);
+    this.pumpWrite();
   }
 }
 class ZipMeta {
@@ -1031,11 +1118,41 @@ export class TransferService {
           ctx.tmpV = '/.upload/' + Date.now() + '/';
           ctx.tmpReal = this.safePath(ctx.tmpV);
           this.mkdirs(ctx.tmpReal);
-          ctx.sink = new MultipartSink(ctx.tmpReal, ctx.boundary);
+          let rawName = '';
+          let isRaw = ctx.url.startsWith('/api/uploadraw');
+          const qi = ctx.url.indexOf('?');
+          if (qi >= 0) {
+            const pairs = ctx.url.substring(qi + 1).split('&');
+            for (const pair of pairs) {
+              const eq = pair.indexOf('=');
+              if (eq > 0) {
+                const key = pair.substring(0, eq);
+                if (key === 'path') {
+                  ctx.uploadDestV = percentDecode(pair.substring(eq + 1));
+                } else if (key === 'name') {
+                  rawName = percentDecode(pair.substring(eq + 1));
+                }
+              }
+            }
+          }
+          if (isRaw) {
+            if (rawName === '') {
+              rawName = 'upload.bin';
+            }
+            ctx.sink = new MultipartSink(ctx.tmpReal, '', rawName);
+          } else {
+            ctx.sink = new MultipartSink(ctx.tmpReal, ctx.boundary);
+          }
         }
       }
       if (ctx.sink !== null) {
-        ctx.sink.feed(rest);
+        try {
+          ctx.sink.feed(rest);
+        } catch (err) {
+          this.sendJson(ctx, 500, this.respErr(String(err)));
+          this.finish(ctx);
+          return;
+        }
         ctx.bodyLen = rest.length;
       } else if (ctx.method === 'POST') {
         if (rest.length > 0) {
@@ -1046,7 +1163,13 @@ export class TransferService {
       this.gotBytes = ctx.bodyLen;
     } else if (ctx.method === 'POST' && !ctx.done) {
       if (ctx.sink !== null) {
-        ctx.sink.feed(add);
+        try {
+          ctx.sink.feed(add);
+        } catch (err) {
+          this.sendJson(ctx, 500, this.respErr(String(err)));
+          this.finish(ctx);
+          return;
+        }
       } else {
         ctx.chunks.push(add);
       }
@@ -1068,16 +1191,12 @@ export class TransferService {
     ctx.done = true;
 
     if (ctx.sink !== null) {
-      try {
-        const n = ctx.sink.finish();
-        this.uploadedCount = this.uploadedCount + n;
-        this.doneCount = this.doneCount + 1;
-        this.status = tr1(getCurrentLang(), 'status_uploaded', `${this.uploadedCount}`);
-        this.sendJson(ctx, 200, this.respTmp(ctx.tmpV));
-      } catch (e) {
+      ctx.sink.finish().then((n: number) => {
+        this.completeUpload(ctx, n);
+      }).catch((e: Object) => {
         this.sendJson(ctx, 500, this.respErr(String(e)));
-      }
-      this.finish(ctx);
+        this.finish(ctx);
+      });
       return;
     }
 
@@ -1145,10 +1264,6 @@ export class TransferService {
         return;
       }
       const body = ctx.body;
-      if (ctx.method === 'POST' && route === '/api/upload') {
-        this.handleUpload(ctx, body, ctx.boundary);
-        return;
-      }
       if (ctx.method === 'POST' && route === '/api') {
         let reqText = dec(body).trim();
         if (reqText.length > 0 && reqText.charCodeAt(0) === 0xFEFF) {
@@ -1174,6 +1289,29 @@ export class TransferService {
       }
       this.finish(ctx);
     }
+  }
+
+  private completeUpload(ctx: ConnCtx, n: number): void {
+    try {
+      if (n <= 0) {
+        this.rmTree(ctx.tmpReal);
+        this.sendJson(ctx, 400, this.respErr('娌℃湁鏀跺埌鏂囦欢'));
+        this.finish(ctx);
+        return;
+      }
+      const destV = ctx.uploadDestV === '' ? '/' : ctx.uploadDestV;
+      const destReal = this.safePath(this.isDirPath(destV) ? destV : destV + '/');
+      this.mkdirs(destReal);
+      this.moveTree(ctx.tmpReal, destReal);
+      this.rmTree(ctx.tmpReal);
+      this.uploadedCount = this.uploadedCount + n;
+      this.doneCount = this.doneCount + 1;
+      this.status = tr1(getCurrentLang(), 'status_uploaded', `${this.uploadedCount}`);
+      this.sendJson(ctx, 200, this.respOk());
+    } catch (e) {
+      this.sendJson(ctx, 500, this.respErr(String(e)));
+    }
+    this.finish(ctx);
   }
 
   private finish(ctx: ConnCtx): void {
@@ -1565,22 +1703,6 @@ export class TransferService {
         this.finish(ctx);
         return;
       }
-      if (m === 'merge') {
-        const tmpDir = this.safePath(this.isDirPath(this.paramStr(p, 'tmpDir')) ? this.paramStr(p, 'tmpDir') : this.paramStr(p, 'tmpDir') + '/');
-        const destDir = this.safePath(this.isDirPath(this.paramStr(p, 'destDir')) ? this.paramStr(p, 'destDir') : this.paramStr(p, 'destDir') + '/');
-        const force = p !== undefined && p.force === true;
-        const conflicts = this.collectConflicts(tmpDir, destDir);
-        if (!force && conflicts.length > 0) {
-          this.sendJson(ctx, 409, this.respConflicts(conflicts));
-          this.finish(ctx);
-          return;
-        }
-        this.mergeTree(tmpDir, destDir, force);
-        this.rmTree(tmpDir);
-        this.sendJson(ctx, 200, this.respOk());
-        this.finish(ctx);
-        return;
-      }
       this.sendJson(ctx, 404, this.respErr('未知方法'));
       this.finish(ctx);
     } catch (e) {
@@ -1631,7 +1753,7 @@ export class TransferService {
     return out;
   }
 
-  private mergeTree(srcDir: string, destDir: string, force: boolean): void {
+  private moveTree(srcDir: string, destDir: string): void {
     const names = fs.listFileSync(srcDir);
     this.mkdirs(destDir);
     for (const n of names) {
@@ -1642,26 +1764,28 @@ export class TransferService {
       const d = destDir + '/' + n;
       const sst = fs.statSync(s);
       if (sst.isDirectory()) {
-        this.mergeTree(s, d, force);
-      } else {
-        let exists = false;
-        try {
-          exists = fs.accessSync(d);
-        } catch (e) {
-          exists = false;
-        }
+        this.moveTree(s, d);
+        continue;
+      }
+      let exists = false;
+      let destIsDir = false;
+      try {
+        const dst = fs.statSync(d);
+        exists = true;
+        destIsDir = dst.isDirectory();
+      } catch (e) {
+        exists = false;
+      }
+      if (destIsDir) {
+        throw new Error('目标已存在同名文件夹: ' + n);
+      }
+      try {
+        fs.renameSync(s, d);
+      } catch (e) {
         if (exists) {
-          if (force) {
-            try {
-              fs.unlinkSync(d);
-            } catch (e) {
-            }
-          }
+          fs.unlinkSync(d);
         }
-        if (force || !exists) {
-          const data = this.readAll(s);
-          this.writeAll(d, data);
-        }
+        fs.renameSync(s, d);
       }
     }
   }

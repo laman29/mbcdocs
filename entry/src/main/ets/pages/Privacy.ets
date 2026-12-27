@@ -106,7 +106,7 @@ struct Privacy {
                 .margin({ top: 8 })
             }
           }
-          .width('70%')
+          .width('54%')
           .alignItems(HorizontalAlign.Start)
           .focusable(false)
         }
@@ -135,7 +135,7 @@ struct Privacy {
                 .margin({ top: 2 })
             }
             .alignItems(HorizontalAlign.Start)
-            .width('70%')
+            .width('64%')
             .padding(8)
             .borderRadius(10)
             .border({ width: 1, color: '#DDDDDD' })
@@ -150,18 +150,24 @@ struct Privacy {
       })
       ListItem() {
         Row() {
-          Button(this.firstRun ? tr(this.lang, 'privacy_agree_button') : tr(this.lang, 'privacy_revoke_button'))
-            .fontSize(12)
-            .height(38)
-            .width('70%')
-            .borderRadius(10)
-            .backgroundColor(this.firstRun ? '#000000' : '#F2F2F2')
-            .fontColor(this.firstRun ? '#FFFFFF' : '#D32F2F')
-            .border({ width: this.firstRun ? 0 : 1, color: '#D32F2F' })
-            .focusable(false)
-            .onClick(() => {
-              this.onAction();
-            })
+          Button() {
+            Text(this.firstRun ? tr(this.lang, 'privacy_agree_button') : tr(this.lang, 'privacy_revoke_button'))
+              .fontSize(11)
+              .fontColor(this.firstRun ? '#FFFFFF' : '#D32F2F')
+              .textAlign(TextAlign.Center)
+              .maxLines(3)
+              .lineHeight(14)
+          }
+          .height(44)
+          .width('58%')
+          .padding({ left: 6, right: 6 })
+          .borderRadius(10)
+          .backgroundColor(this.firstRun ? '#000000' : '#F2F2F2')
+          .border({ width: this.firstRun ? 0 : 1, color: '#D32F2F' })
+          .focusable(false)
+          .onClick(() => {
+            this.onAction();
+          })
         }
         .width('100%')
         .justifyContent(FlexAlign.Center)
@@ -176,11 +182,20 @@ struct Privacy {
     .scrollBar(BarState.Off)
     .clip(false)
     .cachedCount(40)
-    .contentEndOffset(33)
+    .contentEndOffset(60)
     .focusable(true)
     .focusOnTouch(true)
     .defaultFocus(true)
     .digitalCrownSensitivity(CrownSensitivity.MEDIUM)
     .backgroundColor('#FFFFFF')
+    .gesture(PanGesture({ direction: PanDirection.Right, distance: 30 }).onActionEnd((event: GestureEvent) => {
+      if (event.offsetX > 40) {
+        if (this.firstRun) {
+          this.exitApp();
+        } else {
+          router.back();
+        }
+      }
+    }))
   }
 }

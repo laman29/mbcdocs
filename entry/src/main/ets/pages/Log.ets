@@ -70,7 +70,7 @@ struct LogPage {
                 this.reload();
               })
           }
-          .width('70%')
+          .width('64%')
           .alignItems(VerticalAlign.Center)
         }
         .width('100%')
@@ -85,7 +85,7 @@ struct LogPage {
             Text(l)
               .fontSize(10)
               .fontColor('#000000')
-              .width('70%')
+              .width('64%')
               .textAlign(TextAlign.Start)
               .lineHeight(14)
           }
@@ -101,7 +101,7 @@ struct LogPage {
             Text(tr(this.lang, 'no_logs'))
               .fontSize(12)
               .fontColor('#999999')
-              .width('70%')
+              .width('64%')
               .textAlign(TextAlign.Center)
           }
           .width('100%')
@@ -117,7 +117,7 @@ struct LogPage {
     .scrollBar(BarState.Off)
     .clip(false)
     .cachedCount(40)
-    .contentEndOffset(33)
+    .contentEndOffset(60)
     .focusable(true)
     .focusOnTouch(true)
     .defaultFocus(true)

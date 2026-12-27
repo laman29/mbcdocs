@@ -2,12 +2,14 @@ import { router } from '@kit.ArkUI';
 import { ArcList, ArcListItem } from '@kit.ArkUI';
 import { popError } from '../common/Errors';
 import { tr } from '../common/I18n';
-import { changeLanguage, getLangOverride } from '../common/Prefs';
+import { changeLanguage, getDspBufferSize, getLangOverride, setDspBufferSize } from '../common/Prefs';
 
 interface AboutItem {
   label: string;
   value: string;
 }
+
+const DSP_SIZES: number[] = [32, 64, 128, 256, 512, 1024, 2048, 4096];
 
 @Entry
 @Component
@@ -17,9 +19,12 @@ struct About {
   @State items: AboutItem[] = [];
   @State langVisible: boolean = false;
   @State langOverride: string = '';
+  @State bufVisible: boolean = false;
+  @State dspBuffer: number = 256;
 
   aboutToAppear(): void {
     this.langOverride = getLangOverride();
+    this.dspBuffer = getDspBufferSize();
     this.loadItems();
     setTimeout(() => {
       this.focusList();
@@ -40,6 +45,11 @@ struct About {
   onBackPress(): boolean {
     if (this.langVisible) {
       this.langVisible = false;
+      this.refocusList();
+      return true;
+    }
+    if (this.bufVisible) {
+      this.bufVisible = false;
       this.refocusList();
       return true;
     }
@@ -79,6 +89,56 @@ struct About {
 
   private go(url: string): void {
     router.pushUrl({ url: url }).catch((e: Object) => popError(getContext(this), e));
+  }
+
+  private pickBuffer(size: number): void {
+    this.dspBuffer = size;
+    setDspBufferSize(size);
+    this.bufVisible = false;
+    this.refocusList();
+  }
+
+  @Builder
+  BufferCard() {
+    Column() {
+      Text(tr(this.lang, 'dsp_buffer'))
+        .fontSize(14)
+        .fontWeight(FontWeight.Bold)
+        .fontColor('#000000')
+      Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
+        ForEach(DSP_SIZES, (s: number) => {
+          Button(`${s}`)
+            .fontSize(12)
+            .height(24)
+            .width('47%')
+            .borderRadius(10)
+            .backgroundColor(s === this.dspBuffer ? '#000000' : '#F2F2F2')
+            .fontColor(s === this.dspBuffer ? '#FFFFFF' : '#000000')
+            .margin({ top: 3 })
+            .onClick(() => {
+              this.pickBuffer(s);
+            })
+        }, (s: number) => `${s}`)
+      }
+      .width('100%')
+      Button(tr(this.lang, 'cancel'))
+        .fontSize(12)
+        .height(26)
+        .width('100%')
+        .borderRadius(10)
+        .backgroundColor('#F2F2F2')
+        .fontColor('#000000')
+        .margin({ top: 4 })
+        .onClick(() => {
+          this.bufVisible = false;
+          this.refocusList();
+        })
+    }
+    .width('58%')
+    .padding(10)
+    .borderRadius(14)
+    .backgroundColor('#FFFFFF')
+    .border({ width: 1, color: '#000000' })
   }
 
   @Builder
@@ -288,6 +348,30 @@ struct About {
             .autoScale(true)
             ArcListItem() {
               Row() {
+                Text(tr(this.lang, 'dsp_buffer'))
+                  .fontSize(13)
+                  .fontColor('#000000')
+                  .layoutWeight(1)
+                Text(`${this.dspBuffer}`)
+                  .fontSize(13)
+                  .fontColor('#555555')
+              }
+              .width('100%')
+              .height(38)
+              .padding({ left: 10, right: 10 })
+              .borderRadius(10)
+              .backgroundColor('#FFFFFF')
+              .border({ width: 1, color: '#000000' })
+              .margin({ bottom: 6 })
+              .onClick(() => {
+                this.bufVisible = true;
+              })
+              .gesture(LongPressGesture().onAction(() => {
+              }))
+            }
+            .autoScale(true)
+            ArcListItem() {
+              Row() {
                 Text(tr(this.lang, 'language_title'))
                   .fontSize(13)
                   .fontColor('#000000')
@@ -316,7 +400,7 @@ struct About {
           .id('aboutList')
           .digitalCrownSensitivity(CrownSensitivity.MEDIUM)
         }
-        .width('70%')
+        .width('64%')
         .height('100%')
       }
       .width('100%')
@@ -328,6 +412,17 @@ struct About {
       if (this.langVisible) {
         Column() {
           this.LangCard()
+        }
+        .width('100%')
+        .height('100%')
+        .backgroundColor('#66000000')
+        .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
+      }
+
+      if (this.bufVisible) {
+        Column() {
+          this.BufferCard()
         }
         .width('100%')
         .height('100%')

@@ -1,0 +1,16 @@
+{
+  "serial": "192.168.2.130:41365",
+  "createdAt": "2026-12-27T06:49:27.932Z",
+  "updatedAt": "2026-12-27T06:49:27.932Z",
+  "endpoints": {
+    "operate": {
+      "hostPort": 19801,
+      "deviceEndpoint": "localabstract:uitest_socket",
+      "style": "unix",
+      "agentVersion": "1.2.2",
+      "uitestVersion": "6.0.2.3",
+      "savedAt": "2026-12-27T06:49:27.932Z"
+    }
+  },
+  "hdcServer": "127.0.0.1:8710"
+}

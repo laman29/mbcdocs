@@ -1,0 +1,9 @@
+{
+  "name": "libmbcdsp.so",
+  "version": "1.0.0",
+  "description": "Native audio decoder and DSP cache",
+  "main": "",
+  "author": "",
+  "license": "MIT",
+  "types": "index.d.ts"
+}

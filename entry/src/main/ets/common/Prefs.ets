@@ -7,6 +7,10 @@ import { normalizeLang, setCurrentLang } from './I18n';
 const STORE_NAME: string = 'mbcdocs_prefs';
 const KEY_LANG: string = 'lang_override';
 const KEY_PRIVACY: string = 'privacy_agreed';
+const KEY_EQ_CONFIG: string = 'eq_config';
+const KEY_DSP_BUFFER: string = 'dsp_buffer';
+const KEY_PLAY_MODE: string = 'play_mode';
+const DSP_BUFFERS: number[] = [32, 64, 128, 256, 512, 1024, 2048, 4096];
 
 let store: preferences.Preferences | null = null;
 
@@ -139,4 +143,39 @@ export function setPrivacyAgreed(): void {
 
 export function clearPrivacyAgreed(): void {
   prefPutBool(KEY_PRIVACY, false);
+}
+
+export function getEqConfig(): string {
+  return prefGetString(KEY_EQ_CONFIG, '');
+}
+
+export function setEqConfig(raw: string): void {
+  prefPutString(KEY_EQ_CONFIG, raw);
+}
+
+export function getDspBufferSize(): number {
+  const raw = prefGetString(KEY_DSP_BUFFER, '256');
+  const n = Number(raw);
+  for (const v of DSP_BUFFERS) {
+    if (v === n) {
+      return n;
+    }
+  }
+  return 256;
+}
+
+export function setDspBufferSize(size: number): void {
+  prefPutString(KEY_DSP_BUFFER, `${size}`);
+}
+
+export function getPlayMode(): string {
+  const v = prefGetString(KEY_PLAY_MODE, 'off');
+  if (v === 'single' || v === 'list' || v === 'shuffle') {
+    return v;
+  }
+  return 'off';
+}
+
+export function setPlayMode(mode: string): void {
+  prefPutString(KEY_PLAY_MODE, mode);
 }

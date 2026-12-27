@@ -69,7 +69,7 @@ struct Changelog {
               })
             }
             .alignItems(HorizontalAlign.Start)
-            .width('70%')
+            .width('64%')
             .padding(7)
             .borderRadius(10)
             .border({ width: 1, color: '#DDDDDD' })
@@ -89,7 +89,7 @@ struct Changelog {
     .scrollBar(BarState.Off)
     .clip(false)
     .cachedCount(40)
-    .contentEndOffset(33)
+    .contentEndOffset(60)
     .focusable(true)
     .focusOnTouch(true)
     .defaultFocus(true)

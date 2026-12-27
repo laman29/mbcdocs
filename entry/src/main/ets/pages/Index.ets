@@ -2,7 +2,7 @@ import { router } from '@kit.ArkUI';
 import { ArcList, ArcListItem } from '@kit.ArkUI';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { common } from '@kit.AbilityKit';
-import { FileEntry, humanSize, joinPath, listDirs, listFiles, relPath, seedDemo } from '../common/FsUtil';
+import { FileEntry, humanSize, isMediaFile, joinPath, listDirs, listFiles, relPath, seedDemo } from '../common/FsUtil';
 import { TransferService } from '../common/TransferService';
 import { AppLog } from '../common/AppLog';
 import { popError, popInfo } from '../common/Errors';
@@ -25,12 +25,19 @@ struct Index {
   @State renameVisible: boolean = false;
   @State renameName: string = '';
   @State renameOld: string = '';
+  private renameIsDir: boolean = false;
   @State menuVisible: boolean = false;
   @State menuName: string = '';
+  @State menuIsDir: boolean = false;
+  @State moveActive: boolean = false;
+  @State moveName: string = '';
+  @State moveIsDir: boolean = false;
+  private moveFrom: string = '';
   @State confirmVisible: boolean = false;
   @State confirmTitle: string = '';
   @State confirmMsg: string = '';
   @State confirmDanger: boolean = false;
+  @State confirmSwap: boolean = false;
   @State createVisible: boolean = false;
   @State createKind: string = 'file';
   @State createName: string = '';
@@ -47,8 +54,8 @@ struct Index {
   private minusScroller: Scroller = new Scroller();
   private fileScroller: Scroller = new Scroller();
   private plusScroller: Scroller = new Scroller();
-  private dirCenter: number = 1;
-  private fileCenter: number = 1;
+  private dirCenter: number = 2;
+  private fileCenter: number = 2;
   private dirCenterStack: number[] = [];
   private fileCenterStack: number[] = [];
 
@@ -239,6 +246,83 @@ struct Index {
     }
   }
 
+  private moveSource(): string {
+    return this.moveFrom + '/' + this.moveName;
+  }
+
+  private canMoveHere(): boolean {
+    if (!this.moveActive) {
+      return false;
+    }
+    if (!this.moveIsDir) {
+      return true;
+    }
+    const src = this.moveSource();
+    const cwd = this.curDir();
+    return cwd !== src && !cwd.startsWith(src + '/');
+  }
+
+  private canPutInto(name: string): boolean {
+    if (!this.moveActive || !this.canMoveHere()) {
+      return false;
+    }
+    const target = this.curDir() + '/' + name;
+    if (this.moveIsDir) {
+      const src = this.moveSource();
+      return target !== src && !target.startsWith(src + '/');
+    }
+    return true;
+  }
+
+  private isMoveItem(name: string, isDir: boolean): boolean {
+    return this.moveActive && this.moveName === name && this.moveIsDir === isDir && this.moveFrom === this.curDir();
+  }
+
+  private beginMove(name: string, isDir: boolean): void {
+    this.moveActive = true;
+    this.moveName = name;
+    this.moveIsDir = isDir;
+    this.moveFrom = this.curDir();
+    this.menuVisible = false;
+    this.refocusPage();
+  }
+
+  private cancelMove(): void {
+    this.moveActive = false;
+    this.moveName = '';
+    this.moveIsDir = false;
+    this.moveFrom = '';
+  }
+
+  private doMoveTo(targetDir: string): void {
+    if (!this.moveActive) {
+      return;
+    }
+    const src = this.moveSource();
+    const dst = targetDir + '/' + this.moveName;
+    if (src === dst) {
+      this.cancelMove();
+      this.refocusPage();
+      return;
+    }
+    if (this.moveIsDir && (targetDir === src || targetDir.startsWith(src + '/'))) {
+      return;
+    }
+    if (fs.accessSync(dst)) {
+      popInfo(tr(this.lang, 'move'), tr(this.lang, 'folder_exists'));
+      return;
+    }
+    try {
+      fs.renameSync(src, dst);
+      AppLog.instance().add('FS', `moved ${this.moveName} to ${targetDir}`);
+      this.cancelMove();
+      this.refresh();
+      this.refocusPage();
+    } catch (e) {
+      popError(getContext(this), e);
+    }
+  }
+
   private poll(): void {
     try {
       this.wlanOk = this.svc.wlanIp() !== '' || this.svc.running;
@@ -280,15 +364,15 @@ struct Index {
     this.segs = this.segs.concat([name]);
     this.refresh();
     this.idx = 0;
-    this.resetListCenter(1, 1);
+    this.resetListCenter(2, 2);
   }
 
   private goUp(): void {
     if (this.segs.length === 0) {
       return;
     }
-    const dirTarget = this.dirCenterStack.pop() ?? 1;
-    const fileTarget = this.fileCenterStack.pop() ?? 1;
+    const dirTarget = this.dirCenterStack.pop() ?? 2;
+    const fileTarget = this.fileCenterStack.pop() ?? 2;
     this.segs = this.segs.slice(0, this.segs.length - 1);
     this.refresh();
     this.resetListCenter(dirTarget, fileTarget);
@@ -296,26 +380,53 @@ struct Index {
 
   private openFile(f: FileEntry): void {
     try {
+      const fullPath: string = this.curDir() + '/' + f.name;
+      const url: string = isMediaFile(fullPath, f.name) ? 'pages/Player' : 'pages/Viewer';
       router.pushUrl({
-        url: 'pages/Viewer',
-        params: { path: this.curDir() + '/' + f.name, name: f.name, size: f.size }
+        url: url,
+        params: { path: fullPath, name: f.name, size: f.size }
       });
     } catch (e) {
       popError(getContext(this), e);
     }
   }
 
-  private showConfirm(title: string, msg: string, danger: boolean, action: () => void): void {
+  private showConfirm(title: string, msg: string, danger: boolean, action: () => void, swap: boolean = false): void {
     this.confirmTitle = title;
     this.confirmMsg = msg;
     this.confirmDanger = danger;
     this.confirmAction = action;
+    this.confirmSwap = swap;
     this.confirmVisible = true;
+  }
+
+  private rmRecursive(path: string): void {
+    const st = fs.statSync(path);
+    if (st.isDirectory()) {
+      const names = fs.listFileSync(path);
+      for (const n of names) {
+        this.rmRecursive(path + '/' + n);
+      }
+      fs.rmdirSync(path);
+    } else {
+      fs.unlinkSync(path);
+    }
+  }
+
+  private doDeleteFolder(name: string): void {
+    try {
+      this.rmRecursive(this.curDir() + '/' + name);
+      AppLog.instance().add('FS', `deleted folder ${name}`);
+      this.refresh();
+    } catch (e) {
+      popError(getContext(this), e);
+    }
   }
 
   private beginRename(name: string): void {
     this.renameOld = name;
     this.renameName = name;
+    this.renameIsDir = this.menuIsDir;
     this.renameVisible = true;
   }
 
@@ -406,6 +517,20 @@ struct Index {
     } catch (e) {
       exists = false;
     }
+    if (this.renameIsDir) {
+      if (exists) {
+        popInfo(tr(this.lang, 'rename'), tr(this.lang, 'folder_exists'));
+        return;
+      }
+      try {
+        fs.renameSync(this.curDir() + '/' + this.renameOld, target);
+        AppLog.instance().add('FS', `renamed folder ${this.renameOld} -> ${newName}`);
+        this.refresh();
+      } catch (e) {
+        popError(getContext(this), e);
+      }
+      return;
+    }
     if (!exists) {
       try {
         fs.renameSync(this.curDir() + '/' + this.renameOld, target);
@@ -449,7 +574,7 @@ struct Index {
   PageMinus() {
     Column() {
       Column() {
-        ArcList({ scroller: this.minusScroller, initialIndex: 1 }) {
+        ArcList({ scroller: this.minusScroller, initialIndex: 2 }) {
           ArcListItem() {
             Column() {
               Text(this.compactPath())
@@ -539,9 +664,15 @@ struct Index {
               .justifyContent(FlexAlign.Center)
               .padding({ left: 10, right: 10 })
               .borderRadius(10)
+              .backgroundColor(this.isMoveItem(d, true) ? '#B3E5FC' : '#FFFFFF')
               .border({ width: 1, color: '#DDDDDD' })
               .margin({ bottom: 4 })
               .onClick(() => this.enterDir(d))
+              .gesture(LongPressGesture().onAction(() => {
+                this.menuName = d;
+                this.menuIsDir = true;
+                this.menuVisible = true;
+              }))
             }
             .autoScale(true)
           })
@@ -573,6 +704,7 @@ struct Index {
         .cachedCount(40)
         .focusable(true)
         .focusOnTouch(true)
+        .translate({ y: 1 })
         .id('minusList')
         .onScrollIndex((start: number, end: number, center: number) => {
           this.dirCenter = center;
@@ -592,7 +724,7 @@ struct Index {
   PageZero() {
     Column() {
       Column() {
-        ArcList({ scroller: this.fileScroller, initialIndex: 1 }) {
+        ArcList({ scroller: this.fileScroller, initialIndex: 2 }) {
           ArcListItem() {
             Text(relPath(this.segs, this.lang))
               .fontSize(13)
@@ -608,18 +740,24 @@ struct Index {
                 .fontSize(16)
                 .fontColor('#000000')
                 .margin({ right: 8 })
-              Text(tr(this.lang, 'new_file'))
+              Text(this.canMoveHere() ? tr(this.lang, 'move_here') : tr(this.lang, 'new_file'))
                 .fontSize(14)
-                .fontColor('#000000')
+                .fontColor(this.canMoveHere() ? '#1976D2' : '#000000')
             }
             .width('72%')
             .height(52)
             .justifyContent(FlexAlign.Center)
             .alignItems(VerticalAlign.Center)
             .borderRadius(10)
-            .border({ width: 1, color: '#000000' })
+            .border({ width: 1, color: this.canMoveHere() ? '#1976D2' : '#000000' })
             .margin({ bottom: 4 })
-            .onClick(() => this.beginCreate('file'))
+            .onClick(() => {
+              if (this.canMoveHere()) {
+                this.doMoveTo(this.curDir());
+              } else {
+                this.beginCreate('file');
+              }
+            })
           }
           .autoScale(true)
           ForEach(this.files, (f: FileEntry) => {
@@ -642,11 +780,13 @@ struct Index {
               .justifyContent(FlexAlign.Center)
               .padding({ left: 10, right: 10 })
               .borderRadius(10)
+              .backgroundColor(this.isMoveItem(f.name, false) ? '#B3E5FC' : '#FFFFFF')
               .border({ width: 1, color: '#DDDDDD' })
               .margin({ bottom: 4 })
               .onClick(() => this.openFile(f))
               .gesture(LongPressGesture().onAction(() => {
                 this.menuName = f.name;
+                this.menuIsDir = false;
                 this.menuVisible = true;
               }))
             }
@@ -680,6 +820,7 @@ struct Index {
         .cachedCount(40)
         .focusable(true)
         .focusOnTouch(true)
+        .translate({ y: 1 })
         .id('fileList')
         .onScrollIndex((start: number, end: number, center: number) => {
           this.fileCenter = center;
@@ -786,6 +927,46 @@ struct Index {
           this.menuVisible = false;
           this.beginRename(this.menuName);
         })
+      if (this.moveActive && this.menuIsDir && this.canPutInto(this.menuName)) {
+        Button(tr(this.lang, 'put_in'))
+          .fontSize(14)
+          .height(36)
+          .width('100%')
+          .borderRadius(10)
+          .backgroundColor('#E3F2FD')
+          .fontColor('#1976D2')
+          .margin({ top: 8 })
+          .onClick(() => {
+            this.menuVisible = false;
+            this.doMoveTo(this.curDir() + '/' + this.menuName);
+          })
+      } else if (this.moveActive) {
+        Button(tr(this.lang, 'cancel_select'))
+          .fontSize(14)
+          .height(36)
+          .width('100%')
+          .borderRadius(10)
+          .backgroundColor('#F2F2F2')
+          .fontColor('#000000')
+          .margin({ top: 8 })
+          .onClick(() => {
+            this.menuVisible = false;
+            this.cancelMove();
+            this.refocusPage();
+          })
+      } else {
+        Button(tr(this.lang, 'move'))
+          .fontSize(14)
+          .height(36)
+          .width('100%')
+          .borderRadius(10)
+          .backgroundColor('#F2F2F2')
+          .fontColor('#1976D2')
+          .margin({ top: 8 })
+          .onClick(() => {
+            this.beginMove(this.menuName, this.menuIsDir);
+          })
+      }
       Button(tr(this.lang, 'delete'))
         .fontSize(14)
         .height(36)
@@ -797,8 +978,16 @@ struct Index {
         .onClick(() => {
           this.menuVisible = false;
           const n = this.menuName;
-          this.showConfirm(tr(this.lang, 'delete_file'), tr1(this.lang, 'delete_confirm_msg', n), true, () => {
-            this.doDelete(n);
+          const isDir = this.menuIsDir;
+          const title = isDir ? tr(this.lang, 'delete_folder') : tr(this.lang, 'delete_file');
+          this.showConfirm(title, tr1(this.lang, 'delete_confirm_msg', n), true, () => {
+            if (isDir) {
+              this.showConfirm(title, tr1(this.lang, 'delete_confirm_msg', n), true, () => {
+                this.doDeleteFolder(n);
+              }, true);
+            } else {
+              this.doDelete(n);
+            }
           });
         })
       Button(tr(this.lang, 'cancel'))
@@ -936,29 +1125,55 @@ struct Index {
         .textAlign(TextAlign.Center)
         .margin({ top: 8 })
       Row({ space: 10 }) {
-        Button(tr(this.lang, 'cancel'))
-          .fontSize(14)
-          .height(40)
-          .layoutWeight(1)
-          .borderRadius(10)
-          .backgroundColor('#F2F2F2')
-          .fontColor('#000000')
-          .onClick(() => {
-            this.confirmVisible = false;
-            this.refocusPage();
-          })
-        Button(tr(this.lang, 'confirm'))
-          .fontSize(14)
-          .height(40)
-          .layoutWeight(1)
-          .borderRadius(10)
-          .backgroundColor(this.confirmDanger ? '#D32F2F' : '#000000')
-          .fontColor('#FFFFFF')
-          .onClick(() => {
-            this.confirmVisible = false;
-            this.confirmAction();
-            this.refocusPage();
-          })
+        if (this.confirmSwap) {
+          Button(tr(this.lang, 'confirm'))
+            .fontSize(14)
+            .height(40)
+            .layoutWeight(1)
+            .borderRadius(10)
+            .backgroundColor(this.confirmDanger ? '#D32F2F' : '#000000')
+            .fontColor('#FFFFFF')
+            .onClick(() => {
+              this.confirmVisible = false;
+              this.confirmAction();
+              this.refocusPage();
+            })
+          Button(tr(this.lang, 'cancel'))
+            .fontSize(14)
+            .height(40)
+            .layoutWeight(1)
+            .borderRadius(10)
+            .backgroundColor('#F2F2F2')
+            .fontColor('#000000')
+            .onClick(() => {
+              this.confirmVisible = false;
+              this.refocusPage();
+            })
+        } else {
+          Button(tr(this.lang, 'cancel'))
+            .fontSize(14)
+            .height(40)
+            .layoutWeight(1)
+            .borderRadius(10)
+            .backgroundColor('#F2F2F2')
+            .fontColor('#000000')
+            .onClick(() => {
+              this.confirmVisible = false;
+              this.refocusPage();
+            })
+          Button(tr(this.lang, 'confirm'))
+            .fontSize(14)
+            .height(40)
+            .layoutWeight(1)
+            .borderRadius(10)
+            .backgroundColor(this.confirmDanger ? '#D32F2F' : '#000000')
+            .fontColor('#FFFFFF')
+            .onClick(() => {
+              this.confirmVisible = false;
+              this.confirmAction();
+              this.refocusPage();
+            })
+        }
       }
       .width('100%')
       .margin({ top: 10 })
@@ -978,7 +1193,7 @@ struct Index {
         this.PagePlus()
       }
       .index(this.idx)
-      .indicator(false)
+      .indicator(true)
       .loop(false)
       .duration(200)
       .onChange((i: number) => {

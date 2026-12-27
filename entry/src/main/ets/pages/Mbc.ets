@@ -55,7 +55,7 @@ struct Mbc {
               .fontSize(11)
               .fontColor('#000000')
               .lineHeight(16)
-              .width('70%')
+              .width('64%')
               .textAlign(TextAlign.Start)
           }
           .width('100%')
@@ -72,7 +72,7 @@ struct Mbc {
     .scrollBar(BarState.Off)
     .clip(false)
     .cachedCount(40)
-    .contentEndOffset(33)
+    .contentEndOffset(60)
     .focusable(true)
     .focusOnTouch(true)
     .defaultFocus(true)

@@ -5,6 +5,8 @@
   "main": "",
   "author": "",
   "license": "",
-  "dependencies": {}
+  "dependencies": {
+    "libmbcdsp.so": "file:./src/main/cpp/types/libmbcdsp"
+  }
 }
 

@@ -523,8 +523,38 @@ const CHANGES_EN: ChangeItem[] = [
   }
 ];
 
+const CHANGES_ZH_V1: ChangeItem[] = [
+  {
+    title: 'v1.0.0（2026.12.27）',
+    details: [
+      '文件管理：主屏/负一屏文件与文件夹列表、新建、重命名、移动、放进去、删除（文件夹二次确认）',
+      '局域网传输：网页上传/下载、原始流式大文件上传（支持约 100MB+），多端口自动选择',
+      '文档：文本查看/编辑/保存/回档、图片查看、十六进制查看；修复空文件回档崩溃',
+      '音频：DSP 原生解码、均衡器编辑/叠加曲线/自绘键盘、播放模式（关闭/单曲/列表/随机）、定时播放、后台音频与 WAV 缓存',
+      '视频：MP4 暂不支持视频画面，改为播放音频轨并显示提示；H.265/HEVC 不再尝试软解视频',
+      '界面：圆形安全区适配、隐私页首启同意与右滑退出/返回、主界面三屏导航点、关于/日志/FAQ/更新历史页面',
+      '稳定性：修复 100MB 上传主线程阻塞、HEVC 视频解码卡顿、隐私页表冠滚动、表格与弹窗超出圆形等问题'
+    ]
+  }
+];
+
+const CHANGES_EN_V1: ChangeItem[] = [
+  {
+    title: 'v1.0.0 (2026.12.27)',
+    details: [
+      'Files: file/folder lists on main and left screens, create, rename, move, move-into, delete (folders require double confirmation)',
+      'LAN transfer: browser upload/download, raw streaming upload for large 100MB+ files, automatic port selection',
+      'Documents: text view/edit/save/revert, image view, hex view; fixed crash when reverting an empty file',
+      'Audio: native DSP decoding, equalizer editor/combined curve/custom keypad, play modes (off/single/list/shuffle), timer, background audio and WAV cache',
+      'Video: MP4 video frames are not supported yet; plays the audio track with an on-screen note. HEVC/H.265 software video decoding removed',
+      'UI: circular safe-area layout, first-run privacy consent and right-swipe exit/back, three-screen navigation dots, About/Log/FAQ/Changelog pages',
+      'Stability: fixed 100MB upload blocking the main thread, HEVC decode stalls, privacy crown scrolling, and overflow beyond circular screens'
+    ]
+  }
+];
+
 export function getChanges(lang: string): ChangeItem[] {
-  return lang === 'en' ? CHANGES_EN : CHANGES_ZH;
+  return lang === 'en' ? CHANGES_EN_V1 : CHANGES_ZH_V1;
 }
 
 const PRIVACY_ZH: PrivacySection[] = [

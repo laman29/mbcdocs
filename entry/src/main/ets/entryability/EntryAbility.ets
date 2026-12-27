@@ -17,6 +17,8 @@ import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want 
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { window } from '@kit.ArkUI';
 import { initLanguage, initPrefs, isPrivacyAgreed, onSystemLanguageChange } from '../common/Prefs';
+import dsp from 'libmbcdsp.so';
+import { resetPlayHistory } from '../common/PlayMode';
 
 const DOMAIN = 0x0000;
 
@@ -47,6 +49,11 @@ export default class EntryAbility extends UIAbility {
   }
 
   onDestroy(): void {
+    try {
+      dsp.clearCache();
+    } catch (err) {
+    }
+    resetPlayHistory();
     hilog.info(DOMAIN, 'testTag', '%{public}s', 'Ability onDestroy');
   }
 

@@ -7,6 +7,7 @@
     "pages/Log",
     "pages/Changelog",
     "pages/Faq",
-    "pages/Privacy"
+    "pages/Privacy",
+    "pages/Player"
   ]
 }

@@ -2,6 +2,7 @@ import { router } from '@kit.ArkUI';
 import { fileIo as fs } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { decodeUtf8, hexDump, isImage, isText, readHead } from '../common/FsUtil';
+import { CrownScroller } from '../common/CrownScroller';
 import { AppLog } from '../common/AppLog';
 import { popError, popInfo } from '../common/Errors';
 import { tr, tr1 } from '../common/I18n';
@@ -28,12 +29,17 @@ struct Viewer {
   @State editText: string = '';
   @State savedHint: boolean = false;
   @State dirtyFlag: boolean = false;
+  @State imageScale: number = 1;
   private checkpoint: string = '';
   private savedText: string = '';
   private savingGuard: boolean = false;
   private fullPath: string = '';
   private maxBytes: number = 1024;
   private contentScroller: Scroller = new Scroller();
+  private crownScroller: CrownScroller = new CrownScroller(this.contentScroller);
+  private areaController: TextAreaController = new TextAreaController();
+  private editCrownAccum: number = 0;
+  private zoomAccum: number = 0;
 
   aboutToAppear(): void {
     try {
@@ -52,6 +58,14 @@ struct Viewer {
         } catch (err) {
         }
       }, 500);
+      setTimeout(() => {
+        try {
+          if (!this.editing) {
+            this.getUIContext().getFocusController().requestFocus('viewerScroll');
+          }
+        } catch (err) {
+        }
+      }, 900);
     } catch (e) {
       popError(getContext(this), e);
     }
@@ -59,6 +73,14 @@ struct Viewer {
 
   onPageShow(): void {
     this.refocusViewer();
+  }
+
+  onPageHide(): void {
+    this.crownScroller.stopFling();
+  }
+
+  aboutToDisappear(): void {
+    this.crownScroller.stopFling();
   }
 
   onBackPress(): boolean {
@@ -116,7 +138,9 @@ struct Viewer {
     const file = fs.openSync(this.fullPath,
       fs.OpenMode.CREATE | fs.OpenMode.WRITE_ONLY | fs.OpenMode.TRUNC);
     try {
-      fs.writeSync(file.fd, data.buffer);
+      if (data !== undefined && data !== null && data.byteLength > 0) {
+        fs.writeSync(file.fd, data.buffer);
+      }
     } finally {
       fs.closeSync(file);
     }
@@ -132,6 +156,13 @@ struct Viewer {
     this.editing = true;
     this.savedHint = false;
     this.dirtyFlag = false;
+    this.editCrownAccum = 0;
+    setTimeout(() => {
+      try {
+        this.getUIContext().getFocusController().requestFocus('viewerEditor');
+      } catch (err) {
+      }
+    }, 250);
   }
 
   private save(): void {
@@ -195,10 +226,119 @@ struct Viewer {
   private refocusViewer(): void {
     setTimeout(() => {
       try {
-        this.getUIContext().getFocusController().requestFocus('viewerScroll');
+        if (this.editing) {
+          this.getUIContext().getFocusController().requestFocus('viewerEditor');
+        } else {
+          this.getUIContext().getFocusController().requestFocus('viewerScroll');
+        }
       } catch (err) {
       }
     }, 260);
+  }
+
+  private handleScrollCrown(event: CrownEvent): void {
+    event.stopPropagation();
+    this.crownScroller.handle(event);
+  }
+
+  private handleZoomCrown(event: CrownEvent): void {
+    event.stopPropagation();
+    if (event.action === CrownAction.END) {
+      this.zoomAccum = 0;
+      return;
+    }
+    if (event.action === CrownAction.BEGIN) {
+      this.zoomAccum = 0;
+    }
+    this.zoomAccum += event.degree;
+    const step = 10;
+    while (this.zoomAccum >= step) {
+      this.zoomAccum -= step;
+      this.applyZoom(1.15);
+    }
+    while (this.zoomAccum <= -step) {
+      this.zoomAccum += step;
+      this.applyZoom(1 / 1.15);
+    }
+  }
+
+  private applyZoom(factor: number): void {
+    let s = this.imageScale * factor;
+    if (s < 1) {
+      s = 1;
+    }
+    if (s > 5) {
+      s = 5;
+    }
+    this.imageScale = s;
+  }
+
+  private handleEditCrown(event: CrownEvent): void {
+    event.stopPropagation();
+    if (event.action === CrownAction.END) {
+      this.editCrownAccum = 0;
+      return;
+    }
+    if (event.action === CrownAction.BEGIN) {
+      this.editCrownAccum = 0;
+    }
+    this.editCrownAccum += event.degree;
+    const step = 4;
+    while (this.editCrownAccum >= step) {
+      this.editCrownAccum -= step;
+      this.moveEditCaretByLines(-1);
+    }
+    while (this.editCrownAccum <= -step) {
+      this.editCrownAccum += step;
+      this.moveEditCaretByLines(1);
+    }
+  }
+
+  private moveEditCaretByLines(delta: number): void {
+    try {
+      const text = this.editText;
+      let caret = this.areaController.getCaretOffset().index;
+      if (caret < 0) {
+        caret = 0;
+      }
+      if (caret > text.length) {
+        caret = text.length;
+      }
+      let lineStart = text.lastIndexOf('\n', caret - 1) + 1;
+      let lineEnd = text.indexOf('\n', caret);
+      if (lineEnd < 0) {
+        lineEnd = text.length;
+      }
+      const col = caret - lineStart;
+      let targetStart = lineStart;
+      let targetEnd = lineEnd;
+      if (delta > 0) {
+        for (let i = 0; i < delta; i++) {
+          if (targetEnd >= text.length) {
+            break;
+          }
+          targetStart = targetEnd + 1;
+          const e = text.indexOf('\n', targetStart);
+          targetEnd = e < 0 ? text.length : e;
+        }
+      } else {
+        const up = -delta;
+        for (let i = 0; i < up; i++) {
+          if (targetStart <= 0) {
+            break;
+          }
+          targetEnd = targetStart - 1;
+          const s = text.lastIndexOf('\n', targetEnd - 1);
+          targetStart = s < 0 ? 0 : s + 1;
+        }
+      }
+      let target = targetStart + col;
+      if (target > targetEnd) {
+        target = targetEnd;
+      }
+      this.areaController.caretPosition(target);
+    } catch (e) {
+    }
   }
 
 
@@ -227,6 +367,7 @@ struct Viewer {
               .backgroundColor('#000000')
               .fontColor('#FFFFFF')
               .margin({ left: 6, right: 6 })
+              .focusable(false)
               .onClick(() => this.startEdit())
           }
           Button(tr(this.lang, 'back'))
@@ -236,6 +377,7 @@ struct Viewer {
             .borderRadius(8)
             .backgroundColor('#F2F2F2')
             .fontColor('#000000')
+            .focusable(false)
             .enabled(!this.editing || !this.dirtyFlag)
             .opacity(this.editing && this.dirtyFlag ? 0.4 : 1)
             .onClick(() => {
@@ -250,7 +392,7 @@ struct Viewer {
         .margin({ bottom: 6 })
 
         if (this.editing) {
-          TextArea({ text: this.editText })
+          TextArea({ text: this.editText, controller: this.areaController })
             .fontSize(11)
             .fontColor('#000000')
             .placeholderColor('#999999')
@@ -258,6 +400,11 @@ struct Viewer {
             .layoutWeight(1)
             .width('100%')
             .borderRadius(8)
+            .focusable(true)
+            .id('viewerEditor')
+            .onDigitalCrown((event: CrownEvent) => {
+              this.handleEditCrown(event);
+            })
             .onChange((v: string) => {
               if (this.savingGuard) {
                 return;
@@ -273,6 +420,7 @@ struct Viewer {
               .borderRadius(8)
               .backgroundColor('#F2F2F2')
               .fontColor('#D32F2F')
+              .focusable(false)
               .onClick(() => {
                 this.revert();
               })
@@ -283,6 +431,7 @@ struct Viewer {
               .borderRadius(8)
               .backgroundColor(this.dirtyFlag ? '#000000' : '#CCCCCC')
               .fontColor('#FFFFFF')
+              .focusable(false)
               .onClick(() => {
                 this.save();
               })
@@ -295,14 +444,19 @@ struct Viewer {
               Image(this.imageSrc)
                 .width('100%')
                 .objectFit(ImageFit.Contain)
+                .scale({ x: this.imageScale, y: this.imageScale })
             }
             .layoutWeight(1)
             .width('100%')
             .scrollBar(BarState.Off)
+            .clip(true)
             .focusable(true)
             .focusOnTouch(true)
             .defaultFocus(true)
             .id('viewerScroll')
+            .onDigitalCrown((event: CrownEvent) => {
+              this.handleZoomCrown(event);
+            })
             .digitalCrownSensitivity(CrownSensitivity.MEDIUM)
           } else {
             Scroll(this.contentScroller) {
@@ -316,16 +470,20 @@ struct Viewer {
               }
               .width('100%')
               .alignItems(HorizontalAlign.Start)
-              .padding({ bottom: 33 })
+              .padding({ bottom: 60 })
             }
             .layoutWeight(1)
             .width('100%')
             .align(Alignment.TopStart)
             .scrollBar(BarState.Off)
+            .clip(true)
             .focusable(true)
             .focusOnTouch(true)
             .defaultFocus(true)
             .id('viewerScroll')
+            .onDigitalCrown((event: CrownEvent) => {
+              this.handleScrollCrown(event);
+            })
             .digitalCrownSensitivity(CrownSensitivity.MEDIUM)
           }
 
@@ -339,14 +497,23 @@ struct Viewer {
           }
         }
       }
-      .width('70%')
+      .width('60%')
       .height('100%')
-      .padding({ top: 33 })
+      .padding({ top: 50, bottom: 40 })
     }
     .width('100%')
     .height('100%')
     .backgroundColor('#FFFFFF')
     .justifyContent(FlexAlign.Center)
     .alignItems(HorizontalAlign.Center)
+    .onDigitalCrown((event: CrownEvent) => {
+      if (this.editing) {
+        this.handleEditCrown(event);
+      } else if (this.kind === 'image') {
+        this.handleZoomCrown(event);
+      } else {
+        this.handleScrollCrown(event);
+      }
+    })
   }
 }

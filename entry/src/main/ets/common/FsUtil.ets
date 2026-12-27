@@ -127,6 +127,44 @@ export function isText(name: string): boolean {
     n.endsWith('.ets') || n.endsWith('.ts') || n.endsWith('.js');
 }
 
+export function isAudio(name: string): boolean {
+  const n = name.toLowerCase();
+  return n.endsWith('.m4a') || n.endsWith('.aac') || n.endsWith('.mp3') ||
+    n.endsWith('.ogg') || n.endsWith('.wav') || n.endsWith('.flac') ||
+    n.endsWith('.amr') || n.endsWith('.ape');
+}
+
+export function isVideo(name: string): boolean {
+  const n = name.toLowerCase();
+  return n.endsWith('.mp4') || n.endsWith('.mkv') || n.endsWith('.ts');
+}
+
+export function isMedia(name: string): boolean {
+  return isAudio(name) || isVideo(name);
+}
+
+export function isMediaFile(fullPath: string, name: string): boolean {
+  if (isAudio(name)) {
+    return true;
+  }
+  if (!isVideo(name)) {
+    return false;
+  }
+  if (!name.toLowerCase().endsWith('.ts')) {
+    return true;
+  }
+  try {
+    const buf = readHead(fullPath, 376);
+    if (buf.byteLength < 376) {
+      return false;
+    }
+    const u8 = new Uint8Array(buf);
+    return u8[0] === 0x47 && u8[188] === 0x47;
+  } catch (e) {
+    return false;
+  }
+}
+
 export function fileUrl(full: string): string {
   return 'file://' + full;
 }

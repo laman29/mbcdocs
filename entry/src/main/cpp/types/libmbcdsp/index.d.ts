@@ -1,0 +1,11 @@
+export const decodeAudio: (path: string) => string;
+export const decodeAudioCached: (path: string, cachePath: string) => string;
+export const readPcm: (offsetFrames: number, frames: number) => ArrayBuffer;
+export const getPcmInfo: () => string;
+export const probeVideoCodec: (mime: string) => string;
+export const hevcOpen: (path: string) => string;
+export const hevcInfo: () => string;
+export const hevcReadFrame: () => ArrayBuffer | null;
+export const hevcSeek: (ms: number) => string;
+export const hevcClose: () => void;
+export const clearCache: () => void;

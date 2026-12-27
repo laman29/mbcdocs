@@ -23,6 +23,10 @@
     {
       "name": "reason_network",
       "value": "Used to check network status and prompt to connect to Wi-Fi"
+    },
+    {
+      "name": "reason_background",
+      "value": "Used for background audio playback and screen-off keep-alive"
     }
   ]
 }

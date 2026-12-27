@@ -81,7 +81,7 @@ struct Faq {
           .autoScale(true)
         })
       }
-      .width('70%')
+      .width('64%')
       .height('100%')
       .scrollBar(BarState.Off)
       .clip(false)

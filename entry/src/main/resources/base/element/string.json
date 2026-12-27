@@ -23,6 +23,10 @@
     {
       "name": "reason_network",
       "value": "用于判断当前网络状态，提示连接 Wi-Fi"
+    },
+    {
+      "name": "reason_background",
+      "value": "用于音频后台播放与熄屏保活"
     }
   ]
 }
